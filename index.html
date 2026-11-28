@@ -126,10 +126,21 @@
       <button class="link" id="today-reset">Today</button>
     </div>
     <div class="row" style="justify-content:space-between">
-      <span class="sub">National Days (pick up to 3)</span>
+      <span class="sub">National Days</span>
       <button class="link" id="today-shuffle">Shuffle</button>
     </div>
     <div id="today-list"></div>
+    <div class="row">
+      <label>Style</label>
+      <div class="seg">
+        <label><input type="radio" name="tstyle" value="rotate" checked />Rotate, one each</label>
+        <label><input type="radio" name="tstyle" value="single" />All on one</label>
+      </div>
+    </div>
+    <div class="row" id="hold-row">
+      <label>Each card</label><input type="range" id="hold" min="2" max="8" step="1" value="4" />
+      <span id="hold-val" style="width:40px;text-align:right">4 s</span>
+    </div>
     <div class="row">
       <label>Look</label>
       <div class="seg">
@@ -224,7 +235,7 @@
     <pre id="log"></pre>
   </details>
 
-  <footer>No ads. No accounts. Built on the open-source E87 protocol work by hybridherbst and the AuraCast project (MIT).</footer>
+  <footer>No ads. No accounts. Built on the open-source E87 protocol work by hybridherbst and the AuraCast project (MIT). Graphics: Twemoji, CC-BY 4.0.</footer>
 </main>
 <script type="module" src="/src/main.ts"></script>
 </body>

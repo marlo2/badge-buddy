@@ -22,7 +22,7 @@ import {
   type GifFrames,
 } from './media'
 import { fetchNationalDays, pickDays, apiKey, type NationalDay } from './days'
-import { renderToday, loadFonts, THEMES } from './today'
+import { renderToday, renderDayCard, loadFonts, loadArt, THEMES } from './today'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
@@ -48,6 +48,16 @@ let todayChosen: string[] = []
 let todaySeed = 0
 let todayTheme = THEMES[0]
 let todayCard: HTMLCanvasElement | null = null
+let todayRotate = true // one card per National Day, cycling
+let todayHold = 4 // seconds each card stays up
+const maxChosen = () => (todayRotate ? 8 : 3)
+const defaultPick = () => pickDays(todayAll, todayRotate ? 8 : 2, todaySeed).map((x) => x.name)
+
+function todayCards(): HTMLCanvasElement[] {
+  const chosen = todayAll.filter((d) => todayChosen.includes(d.name))
+  if (todayRotate) return chosen.length ? chosen.map((d, i) => renderDayCard(todayDate, d, todayTheme, i)) : [renderToday(todayDate, [], todayTheme)]
+  return [renderToday(todayDate, chosen, todayTheme)]
+}
 let animTimer: number | null = null
 
 const preview = $<HTMLCanvasElement>('preview')
@@ -173,9 +183,10 @@ function playFrames(draw: (i: number) => void, count: number, delays: (i: number
 function render(): void {
   stopAnim()
   if (mode === 'today') {
-    const chosen = todayAll.filter((d) => todayChosen.includes(d.name))
-    todayCard = renderToday(todayDate, chosen, todayTheme)
-    pctx.drawImage(todayCard, 0, 0)
+    const cards = todayCards()
+    todayCard = cards[0]
+    if (cards.length === 1) pctx.drawImage(cards[0], 0, 0)
+    else playFrames((i) => pctx.drawImage(cards[i], 0, 0), cards.length, () => todayHold * 1000)
     return
   }
   if (mode === 'photo') {
@@ -314,8 +325,12 @@ preview.addEventListener('pointercancel', endDrag)
 async function buildPayload(): Promise<{ bytes: Uint8Array; kind: 'image' | 'video'; label: string }> {
   if (mode === 'today') {
     if (!todayChosen.length) throw new Error('Pick at least one National Day.')
-    render()
-    return { bytes: canvasToJpeg(todayCard!, 0.9), kind: 'image', label: 'today’s card' }
+    const cards = todayCards()
+    if (cards.length === 1) return { bytes: canvasToJpeg(cards[0], 0.9), kind: 'image', label: 'today’s card' }
+    // 1 frame per second; repeat each card to hold it on screen.
+    const frames = cards.flatMap((c) => Array(todayHold).fill(c) as HTMLCanvasElement[])
+    const { avi } = await framesToAvi(frames, 1, (m) => setStatus(m, 'work'))
+    return { bytes: avi, kind: 'video', label: `${cards.length} rotating cards` }
   }
   if (mode === 'photo') {
     if (!photo) throw new Error('Choose a photo first.')
@@ -434,7 +449,7 @@ async function loadDay(d: Date): Promise<void> {
     const days = await fetchNationalDays(d)
     if (token !== loadToken) return
     todayAll = days
-    todayChosen = pickDays(todayAll, 2, todaySeed).map((x) => x.name)
+    todayChosen = defaultPick()
     drawDayList()
   } catch (err) {
     if (token !== loadToken) return
@@ -468,9 +483,9 @@ function drawDayList(): void {
     cb.checked = todayChosen.includes(d.name)
     cb.addEventListener('change', () => {
       if (cb.checked) {
-        if (todayChosen.length >= 3) {
+        if (todayChosen.length >= maxChosen()) {
           cb.checked = false
-          setStatus('Up to 3 fit on the badge. Uncheck one first.', 'idle')
+          setStatus(todayRotate ? 'Up to 8 cards in a rotation. Uncheck one first.' : 'Up to 3 fit on one card. Uncheck one first.', 'idle')
           return
         }
         todayChosen.push(d.name)
@@ -490,7 +505,7 @@ dateInput.addEventListener('change', () => {
 })
 $('today-shuffle').addEventListener('click', () => {
   todaySeed++
-  todayChosen = pickDays(todayAll, 2, todaySeed).map((x) => x.name)
+  todayChosen = defaultPick()
   drawDayList()
   render()
 })
@@ -510,6 +525,21 @@ $('api-key-save').addEventListener('click', () => {
   loadDay(todayDate)
 })
 
+document.querySelectorAll<HTMLInputElement>('input[name=tstyle]').forEach((r) => {
+  r.addEventListener('change', () => {
+    todayRotate = r.value === 'rotate'
+    $('hold-row').hidden = !todayRotate
+    todayChosen = defaultPick()
+    drawDayList()
+    render()
+  })
+})
+$<HTMLInputElement>('hold').addEventListener('input', (e) => {
+  todayHold = Number((e.target as HTMLInputElement).value)
+  $('hold-val').textContent = `${todayHold} s`
+  if (mode === 'today') render()
+})
+
 // ── Boot ──────────────────────────────────────────────────
 
 if (!('bluetooth' in navigator)) {
@@ -519,4 +549,4 @@ setConnected(false)
 loadDay(new Date())
 setMode('today')
 setStatus('Today’s National Days are ready. Tap Send.', 'idle')
-loadFonts().then(() => mode === 'today' && render())
+Promise.all([loadFonts(), loadArt()]).then(() => mode === 'today' && render())

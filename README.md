@@ -16,6 +16,10 @@ The **Today** tab shows the date, a couple of that day's National Days and "Cele
 National Days load live from the NDC API using a key entered under Badge settings. The key stays in that
 browser only; no key or calendar data is stored in this repository.
 
+Each National Day gets its own card with a matching graphic, rotating on the badge (or all on one card).
+Graphics are [Twemoji](https://github.com/jdecked/twemoji) (CC-BY 4.0), chosen by keyword in `scripts/build-art.mjs`;
+run `node scripts/build-art.mjs` after editing the keyword list.
+
 ## Credits
 The Bluetooth protocol code (`src/lib/e87-protocol.ts`, `src/jl-auth.ts`, `src/avi-builder.ts`) comes from
 [AuraCast](https://github.com/Manaiakalani/auracast), built on the reverse-engineering work in

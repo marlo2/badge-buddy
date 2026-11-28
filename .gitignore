@@ -2,3 +2,5 @@ node_modules
 dist
 tests/*.png
 tests/__pycache__
+tests/*.jpg
+tests/fixtures.local.json

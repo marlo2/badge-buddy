@@ -1,6 +1,104 @@
 // "Today" card: date on top, a couple of National Days, Celebrate Every Day.
 import { SIZE, newCanvas } from './media'
 import type { NationalDay } from './days'
+import { KEYWORDS, CATEGORY, DEFAULT_ART, SVGS } from './art'
+
+const ART = new Map<string, HTMLImageElement>()
+
+/** Decode the bundled Twemoji SVGs once so cards can draw them synchronously. */
+export async function loadArt(): Promise<void> {
+  await Promise.all(
+    Object.entries(SVGS).map(
+      ([e, svg]) =>
+        new Promise<void>((res) => {
+          const img = new Image()
+          img.onload = () => {
+            ART.set(e, img)
+            res()
+          }
+          img.onerror = () => res()
+          img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+        }),
+    ),
+  )
+}
+
+/** Pick a graphic from the day's name, falling back to its category. */
+export function artFor(d: NationalDay): string {
+  const name = d.name.replace(/^(national|international|world)\s+/i, '')
+  for (const [re, e] of KEYWORDS) if (re.test(name)) return e
+  return CATEGORY[d.category] ?? DEFAULT_ART
+}
+
+// Confetti ring that follows the badge's round edge.
+function confetti(ctx: CanvasRenderingContext2D, theme: Theme, seed: number): void {
+  const colors = [theme.accent, theme.ink, theme.rule]
+  const mid = SIZE / 2
+  for (let i = 0; i < 46; i++) {
+    const r = (k: number) => (Math.sin((i + 1) * 12.9898 + seed * 78.233 + k * 37.7) * 43758.5453) % 1
+    const a = (i / 46) * Math.PI * 2 + Math.abs(r(1)) * 0.12
+    const rad = 170 + Math.abs(r(2)) * 10
+    const x = mid + Math.cos(a) * rad
+    const y = mid + Math.sin(a) * rad
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(a + Math.abs(r(3)) * 3)
+    ctx.globalAlpha = 0.85
+    ctx.fillStyle = colors[i % 3]
+    if (i % 3 === 0) {
+      ctx.beginPath()
+      ctx.arc(0, 0, 3.4, 0, Math.PI * 2)
+      ctx.fill()
+    } else ctx.fillRect(-5, -2, 10, 4)
+    ctx.restore()
+  }
+}
+
+/** One National Day per card: date, big graphic, name, Celebrate Every Day. */
+export function renderDayCard(date: Date, day: NationalDay, theme: Theme, index = 0): HTMLCanvasElement {
+  const c = newCanvas()
+  const ctx = c.getContext('2d')!
+  const mid = SIZE / 2
+  ctx.fillStyle = theme.bg
+  ctx.fillRect(0, 0, SIZE, SIZE)
+  confetti(ctx, theme, index + date.getDate())
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'alphabetic'
+
+  const wd = date.toLocaleDateString('en-US', { weekday: 'long' }).toUpperCase()
+  const md = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase()
+  ctx.fillStyle = theme.accent
+  ctx.font = `30px ${DISPLAY}`
+  ctx.fillText(`${wd} · ${md}`, mid, 64)
+
+  // Graphic, with a soft disc behind it
+  const art = ART.get(artFor(day))
+  const gy = 132
+  ctx.fillStyle = theme.id === 'white' ? 'rgba(215,38,47,.08)' : 'rgba(255,255,255,.14)'
+  ctx.beginPath()
+  ctx.arc(mid, gy, 58, 0, Math.PI * 2)
+  ctx.fill()
+  if (art) ctx.drawImage(art, mid - 43, gy - 43, 86, 86)
+
+  // Name: up to 2 lines between graphic and footer
+  ctx.fillStyle = theme.ink
+  const f = fit(ctx, day.name.toUpperCase(), (px) => `${px}px ${DISPLAY}`, 44, 280, 2)
+  ctx.font = `${f.px}px ${DISPLAY}`
+  const lh = f.px * 0.95
+  const blockTop = 198
+  const blockH = lh * f.lines.length
+  let y = blockTop + Math.max(0, (88 - blockH) / 2)
+  for (const line of f.lines) {
+    y += lh
+    ctx.fillText(line, mid, y - lh * 0.1)
+  }
+
+  ctx.fillStyle = theme.accent
+  const foot = fit(ctx, 'Celebrate Every Day', (px) => `italic 700 ${px}px ${SERIF}`, 25, 180, 1)
+  ctx.font = `italic 700 ${foot.px}px ${SERIF}`
+  ctx.fillText(foot.lines[0], mid, 314)
+  return c
+}
 
 export interface Theme {
   id: string

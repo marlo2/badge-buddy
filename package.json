@@ -10,6 +10,7 @@
   "author": "",
   "license": "ISC",
   "devDependencies": {
+    "@twemoji/svg": "^15.0.0",
     "@types/node": "^26.6.11",
     "@types/web-bluetooth": "^0.0.22",
     "typescript": "^7.0.2",

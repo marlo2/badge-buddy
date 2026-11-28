@@ -10,19 +10,16 @@ async def main():
         pg.on('pageerror', lambda e: errs.append(str(e)))
         await pg.add_init_script(path='/home/claude/badge-app/tests/fake-badge.js')
         # Stand-in NDC API with made-up observances (no real data in this repo).
-        await pg.add_init_script(script='''
+        fx = json.load(open('/home/claude/badge-app/tests/fixtures.local.json'))
+        fixture_js = 'const FIXTURE = (day) => ' + json.dumps([{'name':n,'type':'National Day','category':c} for n,c in fx['names']] + [{'name':fx['month'][0],'type':'National Month','category':fx['month'][1]}]) + '.map(o => ({...o, date: o.type === "National Day" ? day : null}));'
+        await pg.add_init_script(script=fixture_js + '''
           localStorage.setItem('ndc-api-key','test-key'); window.__apiCalls=[];
           const realFetch = window.fetch;
           window.fetch = async (url, opts) => {
             if (String(url).includes('/date/')) {
               window.__apiCalls.push({url:String(url), key:(opts&&opts.headers||{})['X-API-Key']});
               const day = String(url).split('/date/')[1];
-              const obs = [
-                {name:'Test Day One', type:'National Day', category:'Food & Drink', date:day},
-                {name:'Test Day Two', type:'National Day', category:'Pop Culture & Lifestyle', date:day},
-                {name:'Test Day Three', type:'National Day', category:'Awareness', date:day},
-                {name:'Test Month', type:'National Month', category:'General', date:null},
-              ];
+              const obs = FIXTURE(day);
               return new Response(JSON.stringify({date:day,count:obs.length,observances:obs}),{status:200,headers:{'content-type':'application/json'}});
             }
             return realFetch(url, opts);
@@ -42,8 +39,7 @@ async def main():
         print('today list:', await pg.locator('.day').count(), 'checked:', await pg.locator('.day input:checked').count())
         await pg.screenshot(path='/home/claude/badge-app/tests/shot-today.png')
         st, data, S = await send('today')
-        assert data[:2]==b'\xff\xd8' and not S['errors']
-        Image.open(io.BytesIO(data)).save('/home/claude/badge-app/tests/recv-today.png')
+        assert data[:4]==b'RIFF' and not S['errors']
         for theme in ['white','night']:
             await pg.click(f'label:has(input[value={theme}])'); await pg.wait_for_timeout(100)
             await pg.locator('#preview').screenshot(path=f'/home/claude/badge-app/tests/today-{theme}.png')
