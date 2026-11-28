@@ -1,7 +1,7 @@
 # Badge Buddy
 
 An ad-free web app for the round **E87 / L8** Bluetooth photo badge (the one that ships with the ZRun app).
-Send a photo, an animated GIF or text to the badge straight from Chrome on Android. No app, no account.
+Send today's National Days card, a photo, an animated GIF or text to the badge straight from Chrome on Android. No app, no account.
 
 **Open it:** https://marlo2.github.io/badge-buddy/
 
@@ -10,6 +10,11 @@ Send a photo, an animated GIF or text to the badge straight from Chrome on Andro
 3. Pick a photo, GIF or text and tap **Send to badge**, then choose **E87**.
 
 Works in Chrome/Edge on Android, Windows, Mac, Linux and ChromeOS. iPhone browsers don't support Web Bluetooth.
+
+## Today card
+The **Today** tab shows the date, a couple of that day's National Days and "Celebrate Every Day".
+National Days load live from the NDC API using a key entered under Badge settings. The key stays in that
+browser only; no key or calendar data is stored in this repository.
 
 ## Credits
 The Bluetooth protocol code (`src/lib/e87-protocol.ts`, `src/jl-auth.ts`, `src/avi-builder.ts`) comes from

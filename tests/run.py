@@ -9,6 +9,24 @@ async def main():
         errs=[]
         pg.on('pageerror', lambda e: errs.append(str(e)))
         await pg.add_init_script(path='/home/claude/badge-app/tests/fake-badge.js')
+        # Stand-in NDC API with made-up observances (no real data in this repo).
+        await pg.add_init_script(script='''
+          localStorage.setItem('ndc-api-key','test-key'); window.__apiCalls=[];
+          const realFetch = window.fetch;
+          window.fetch = async (url, opts) => {
+            if (String(url).includes('/date/')) {
+              window.__apiCalls.push({url:String(url), key:(opts&&opts.headers||{})['X-API-Key']});
+              const day = String(url).split('/date/')[1];
+              const obs = [
+                {name:'Test Day One', type:'National Day', category:'Food & Drink', date:day},
+                {name:'Test Day Two', type:'National Day', category:'Pop Culture & Lifestyle', date:day},
+                {name:'Test Day Three', type:'National Day', category:'Awareness', date:day},
+                {name:'Test Month', type:'National Month', category:'General', date:null},
+              ];
+              return new Response(JSON.stringify({date:day,count:obs.length,observances:obs}),{status:200,headers:{'content-type':'application/json'}});
+            }
+            return realFetch(url, opts);
+          };''')
         await pg.goto(APP)
         await pg.screenshot(path='/home/claude/badge-app/tests/shot-empty.png')
         async def send(label):
@@ -18,7 +36,24 @@ async def main():
             data = bytes(S['received'] or [])
             print(f"[{label}] status={st!r} size={len(data)} meta={S['meta']} path={S['pathResp']!r} closeAcked={S['closeAcked']} crcFails={S['chunkCrcFails']} errors={S['errors']} pickerCalls={S['pickerCalls']} connected={S['connected']} uploads={S['uploads']}")
             return st, data, S
+        # Today card (default tab)
+        await pg.wait_for_timeout(500)
+        print('api calls:', await pg.evaluate('window.__apiCalls'))
+        print('today list:', await pg.locator('.day').count(), 'checked:', await pg.locator('.day input:checked').count())
+        await pg.screenshot(path='/home/claude/badge-app/tests/shot-today.png')
+        st, data, S = await send('today')
+        assert data[:2]==b'\xff\xd8' and not S['errors']
+        Image.open(io.BytesIO(data)).save('/home/claude/badge-app/tests/recv-today.png')
+        for theme in ['white','night']:
+            await pg.click(f'label:has(input[value={theme}])'); await pg.wait_for_timeout(100)
+            await pg.locator('#preview').screenshot(path=f'/home/claude/badge-app/tests/today-{theme}.png')
+        await pg.fill('#today-date','2026-11-27'); await pg.dispatch_event('#today-date','change'); await pg.wait_for_timeout(200)
+        await pg.click('label:has(input[value=red])')
+        await pg.locator('#preview').screenshot(path='/home/claude/badge-app/tests/today-1127.png')
+        await pg.click('#today-shuffle'); await pg.wait_for_timeout(100)
+        await pg.locator('#preview').screenshot(path='/home/claude/badge-app/tests/today-1127b.png')
         # Photo
+        await pg.click('.tab[data-mode=photo]')
         await pg.set_input_files('#photo-file', 'photo.jpg'); await pg.wait_for_timeout(300)
         await pg.screenshot(path='/home/claude/badge-app/tests/shot-photo.png')
         st, data, S = await send('photo')
@@ -26,7 +61,7 @@ async def main():
         assert data[:2]==b'\xff\xd8' and im.size==(368,368) and S['pathResp'].endswith('.jpg') and S['closeAcked'] and not S['errors'] and not S['connected']
         # second photo send reuses badge
         await pg.evaluate("window.__badge.closeAcked=false")
-        st, data, S = await send('photo again'); assert S['pickerCalls']==1 and S['uploads']==2
+        st, data, S = await send('photo again'); assert S['pickerCalls']==1 and S['uploads']==3
         # GIF
         await pg.click('.tab[data-mode=gif]'); await pg.set_input_files('#gif-file', 'anim.gif'); await pg.wait_for_timeout(800)
         await pg.screenshot(path='/home/claude/badge-app/tests/shot-gif.png')

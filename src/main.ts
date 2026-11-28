@@ -1,4 +1,6 @@
 import './polyfill'
+import '@fontsource/bebas-neue/latin-400.css'
+import '@fontsource/playfair-display/latin-700-italic.css'
 import {
   connectE87,
   disconnectE87,
@@ -19,13 +21,15 @@ import {
   renderScrollFrames,
   type GifFrames,
 } from './media'
+import { fetchNationalDays, pickDays, apiKey, type NationalDay } from './days'
+import { renderToday, loadFonts, THEMES } from './today'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
 // ── State ─────────────────────────────────────────────────
 
-type Mode = 'photo' | 'gif' | 'text'
-let mode: Mode = 'photo'
+type Mode = 'today' | 'photo' | 'gif' | 'text'
+let mode: Mode = 'today'
 let conn: E87Connection | null = null
 let knownDevice: BluetoothDevice | undefined
 let busy = false
@@ -36,6 +40,14 @@ let gif: GifFrames | null = null
 const view: View = { zoom: 1, panX: 0, panY: 0, bg: '#000000' }
 
 let textFrames: HTMLCanvasElement[] = []
+
+// Today card state
+let todayDate = new Date()
+let todayAll: NationalDay[] = []
+let todayChosen: string[] = []
+let todaySeed = 0
+let todayTheme = THEMES[0]
+let todayCard: HTMLCanvasElement | null = null
 let animTimer: number | null = null
 
 const preview = $<HTMLCanvasElement>('preview')
@@ -160,6 +172,12 @@ function playFrames(draw: (i: number) => void, count: number, delays: (i: number
 
 function render(): void {
   stopAnim()
+  if (mode === 'today') {
+    const chosen = todayAll.filter((d) => todayChosen.includes(d.name))
+    todayCard = renderToday(todayDate, chosen, todayTheme)
+    pctx.drawImage(todayCard, 0, 0)
+    return
+  }
   if (mode === 'photo') {
     if (!photo) return drawPlaceholder('Choose a photo')
     drawCover(pctx, photo, photo.width, photo.height, view)
@@ -217,7 +235,7 @@ function setMode(m: Mode): void {
   document.querySelectorAll<HTMLElement>('.panel').forEach((p) => {
     p.hidden = p.dataset.mode !== m
   })
-  $('framing').hidden = m === 'text'
+  $('framing').hidden = m === 'text' || m === 'today'
   render()
 }
 
@@ -294,6 +312,11 @@ preview.addEventListener('pointercancel', endDrag)
 // ── Build payload ─────────────────────────────────────────
 
 async function buildPayload(): Promise<{ bytes: Uint8Array; kind: 'image' | 'video'; label: string }> {
+  if (mode === 'today') {
+    if (!todayChosen.length) throw new Error('Pick at least one National Day.')
+    render()
+    return { bytes: canvasToJpeg(todayCard!, 0.9), kind: 'image', label: 'today’s card' }
+  }
   if (mode === 'photo') {
     if (!photo) throw new Error('Choose a photo first.')
     const c = newCanvas()
@@ -391,11 +414,109 @@ $<HTMLInputElement>('brightness').addEventListener('input', (e) => {
   }, 600)
 })
 
+// ── Today panel ───────────────────────────────────────────
+
+const dateInput = $<HTMLInputElement>('today-date')
+const localIso = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+let loadToken = 0
+async function loadDay(d: Date): Promise<void> {
+  const token = ++loadToken
+  todayDate = d
+  dateInput.value = localIso(d)
+  todaySeed = 0
+  todayAll = []
+  todayChosen = []
+  listMessage('Loading National Days…')
+  if (mode === 'today') render()
+  try {
+    const days = await fetchNationalDays(d)
+    if (token !== loadToken) return
+    todayAll = days
+    todayChosen = pickDays(todayAll, 2, todaySeed).map((x) => x.name)
+    drawDayList()
+  } catch (err) {
+    if (token !== loadToken) return
+    const msg = (err as Error).message
+    listMessage(msg === 'NO_KEY' ? 'Add your NDC API key under Badge settings below to load the day’s National Days.' : msg)
+  }
+  if (mode === 'today') render()
+}
+
+function listMessage(msg: string): void {
+  const list = $('today-list')
+  list.innerHTML = ''
+  const p = document.createElement('p')
+  p.className = 'sub'
+  p.textContent = msg
+  list.append(p)
+}
+
+function drawDayList(): void {
+  const list = $('today-list')
+  list.innerHTML = ''
+  if (!todayAll.length) {
+    listMessage('No National Days found for this date.')
+    return
+  }
+  for (const d of todayAll) {
+    const row = document.createElement('label')
+    row.className = 'day'
+    const cb = document.createElement('input')
+    cb.type = 'checkbox'
+    cb.checked = todayChosen.includes(d.name)
+    cb.addEventListener('change', () => {
+      if (cb.checked) {
+        if (todayChosen.length >= 3) {
+          cb.checked = false
+          setStatus('Up to 3 fit on the badge. Uncheck one first.', 'idle')
+          return
+        }
+        todayChosen.push(d.name)
+      } else todayChosen = todayChosen.filter((n) => n !== d.name)
+      render()
+    })
+    const name = document.createElement('span')
+    name.textContent = d.name
+    row.append(cb, name)
+    list.append(row)
+  }
+}
+
+dateInput.addEventListener('change', () => {
+  const [y, m, d] = dateInput.value.split('-').map(Number)
+  if (y) loadDay(new Date(y, m - 1, d))
+})
+$('today-shuffle').addEventListener('click', () => {
+  todaySeed++
+  todayChosen = pickDays(todayAll, 2, todaySeed).map((x) => x.name)
+  drawDayList()
+  render()
+})
+$('today-reset').addEventListener('click', () => loadDay(new Date()))
+document.querySelectorAll<HTMLInputElement>('input[name=theme]').forEach((r) => {
+  r.addEventListener('change', () => {
+    todayTheme = THEMES.find((t) => t.id === r.value) ?? THEMES[0]
+    render()
+  })
+})
+
+const keyInput = $<HTMLInputElement>('api-key')
+keyInput.value = apiKey()
+$('api-key-save').addEventListener('click', () => {
+  apiKey(keyInput.value.trim())
+  setStatus(keyInput.value.trim() ? 'API key saved on this device.' : 'API key removed.', 'ok')
+  loadDay(todayDate)
+})
+
 // ── Boot ──────────────────────────────────────────────────
 
 if (!('bluetooth' in navigator)) {
   $('nobt').hidden = false
 }
 setConnected(false)
-setMode('photo')
-setStatus('Choose something to show, then tap Send.', 'idle')
+loadDay(new Date())
+setMode('today')
+setStatus('Today’s National Days are ready. Tap Send.', 'idle')
+loadFonts().then(() => mode === 'today' && render())

@@ -43,7 +43,7 @@
   #preview { width: 100%; height: 100%; border-radius: 50%; display: block; touch-action: none; cursor: grab; background: #111; }
   .hint { font-size: 13px; color: var(--muted); text-align: center; margin-top: 10px; min-height: 18px; }
 
-  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: var(--card); padding: 5px; border-radius: 14px; border: 1px solid var(--line); }
+  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; background: var(--card); padding: 5px; border-radius: 14px; border: 1px solid var(--line); }
   .tab { border: 0; border-radius: 10px; padding: 10px 0; font: inherit; font-weight: 600; color: var(--muted); background: transparent; }
   .tab[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
 
@@ -90,6 +90,11 @@
   #log { font: 11px/1.4 ui-monospace, Menlo, monospace; color: #c8c1d8; white-space: pre-wrap; max-height: 260px; overflow: auto; background: #110f17; border-radius: 10px; padding: 10px; }
   .warn { background: #3a1f24; border: 1px solid #6b2f38; color: #ffc9c9; padding: 12px; border-radius: 12px; font-size: 14px; margin-bottom: 12px; }
   body.busy .tabs, body.busy .panel, body.busy #framing { pointer-events: none; opacity: .6; }
+  input[type=date] { flex: 1; font: inherit; color: var(--text); background: #18151f; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .sub { color: var(--muted); font-size: 14px; }
+  #today-list { margin-top: 8px; display: grid; gap: 4px; max-height: 240px; overflow: auto; }
+  .day { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: #1b1724; font-size: 15px; }
+  .day input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
   footer { margin-top: 18px; font-size: 12px; color: #6f6885; text-align: center; }
 </style>
 </head>
@@ -109,12 +114,33 @@
   </div>
 
   <div class="tabs" role="tablist">
+    <button class="tab" data-mode="today" role="tab">Today</button>
     <button class="tab" data-mode="photo" role="tab">Photo</button>
     <button class="tab" data-mode="gif" role="tab">GIF</button>
     <button class="tab" data-mode="text" role="tab">Text</button>
   </div>
 
-  <section class="card panel" data-mode="photo">
+  <section class="card panel" data-mode="today">
+    <div class="row">
+      <label>Date</label><input type="date" id="today-date" />
+      <button class="link" id="today-reset">Today</button>
+    </div>
+    <div class="row" style="justify-content:space-between">
+      <span class="sub">National Days (pick up to 3)</span>
+      <button class="link" id="today-shuffle">Shuffle</button>
+    </div>
+    <div id="today-list"></div>
+    <div class="row">
+      <label>Look</label>
+      <div class="seg">
+        <label><input type="radio" name="theme" value="red" checked />NDC red</label>
+        <label><input type="radio" name="theme" value="white" />White</label>
+        <label><input type="radio" name="theme" value="night" />Night</label>
+      </div>
+    </div>
+  </section>
+
+  <section class="card panel" data-mode="photo" hidden>
     <label class="file">📷 Choose photo<input type="file" id="photo-file" accept="image/*" /></label>
   </section>
 
@@ -170,6 +196,12 @@
         <label>Brightness</label><input type="range" id="brightness" min="10" max="100" step="5" value="80" />
         <span id="brightness-val" style="width:44px;text-align:right">80%</span>
       </div>
+      <div class="row">
+        <label>NDC API key</label>
+        <input type="password" id="api-key" autocomplete="off" placeholder="Paste key" style="flex:1;font:inherit;color:var(--text);background:#18151f;border:1px solid var(--line);border-radius:10px;padding:8px 10px" />
+        <button class="link" id="api-key-save">Save</button>
+      </div>
+      <p class="sub" style="margin:8px 0 0">Used for the Today tab. It stays in this browser on this device and is never put in the app's code.</p>
     </div>
   </details>
 
