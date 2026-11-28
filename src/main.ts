@@ -349,7 +349,7 @@ $('send').addEventListener('click', async () => {
     log(`Upload took ${((Date.now() - started) / 1000).toFixed(1)} s`)
     // The badge only switches to the new picture once the link drops.
     await hangUp()
-    setStatus('Done! Your badge should show it in a moment.', 'ok')
+    setStatus('Done! Press the badge’s Bluetooth button once to show it.', 'ok')
   } catch (err) {
     const msg = (err as Error).message || String(err)
     log(`Error: ${msg}`)
