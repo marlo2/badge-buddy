@@ -340,12 +340,15 @@ async function buildPayload(): Promise<{ bytes: Uint8Array; kind: 'image' | 'vid
   }
   if (mode === 'gif') {
     if (!gif) throw new Error('Choose a GIF first.')
-    const frames = gif.frames.map((f) => {
+    const fps = fpsFor(gif.frames)
+    // Repeat slow frames so each stays up as long as the GIF says (the AVI runs at one fixed rate).
+    const frames = gif.frames.flatMap((f) => {
       const c = newCanvas()
       drawCover(c.getContext('2d')!, f.image, gif!.width, gif!.height, view)
-      return c
+      const hold = Math.max(1, Math.round((f.durationMs * fps) / 1000))
+      return Array(hold).fill(c) as HTMLCanvasElement[]
     })
-    const { avi } = await framesToAvi(frames, fpsFor(gif.frames), (m) => setStatus(m, 'work'))
+    const { avi } = await framesToAvi(frames, fps, (m) => setStatus(m, 'work'))
     return { bytes: avi, kind: 'video', label: 'GIF' }
   }
   if (!textFrames.length) throw new Error('Type something first.')

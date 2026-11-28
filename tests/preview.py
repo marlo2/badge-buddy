@@ -31,6 +31,8 @@ async def main():
             raw = bytes(await pg.evaluate('Array.from(window.__badge.received)'))
             fs = frames(raw)[::2] if raw[:4]==b'RIFF' else [raw]
             print(d, len(fs), 'cards', len(raw)//1024, 'KB', await pg.text_content('#status'))
+            full = [Image.open(io.BytesIO(f)).convert('RGB') for f in fs]
+            for k, im in enumerate(full): im.save(f'/tmp/card-{d}-{k}.png')
             tiles += [Image.open(io.BytesIO(f)).convert('RGB').resize((230,230)) for f in fs]
             await pg.evaluate("window.__badge.received=null")
         cols=6; W=Image.new('RGB',(230*cols, 230*((len(tiles)+cols-1)//cols)),'gray')
