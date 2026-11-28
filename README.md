@@ -1,0 +1,24 @@
+# Badge Buddy
+
+An ad-free web app for the round **E87 / L8** Bluetooth photo badge (the one that ships with the ZRun app).
+Send a photo, an animated GIF or text to the badge straight from Chrome on Android. No app, no account.
+
+**Open it:** https://marlo2.github.io/badge-buddy/
+
+1. Close ZRun and toggle your phone's Bluetooth off and on.
+2. Press the badge's Bluetooth button so it shows *Pairing mode*.
+3. Pick a photo, GIF or text and tap **Send to badge**, then choose **E87**.
+
+Works in Chrome/Edge on Android, Windows, Mac, Linux and ChromeOS. iPhone browsers don't support Web Bluetooth.
+
+## Credits
+The Bluetooth protocol code (`src/lib/e87-protocol.ts`, `src/jl-auth.ts`, `src/avi-builder.ts`) comes from
+[AuraCast](https://github.com/Manaiakalani/auracast), built on the reverse-engineering work in
+[hybridherbst/web-bluetooth-e87](https://github.com/hybridherbst/web-bluetooth-e87). MIT licensed; see `LICENSE-auracast`.
+One small change: `connectE87` accepts a remembered device so you aren't shown the picker on every send.
+
+## Develop
+    npm install
+    npx vite build        # single-file output in dist/index.html
+    npx tsx tests/auth.test.ts
+    python3 tests/run.py  # end-to-end test against a simulated badge (needs Playwright + Chrome)

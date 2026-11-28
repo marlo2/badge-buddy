@@ -1,0 +1,401 @@
+import './polyfill'
+import {
+  connectE87,
+  disconnectE87,
+  writeFileE87,
+  setBrightnessE87,
+  type E87Connection,
+} from './lib/e87-protocol'
+import {
+  SIZE,
+  type View,
+  newCanvas,
+  drawCover,
+  canvasToJpeg,
+  framesToAvi,
+  decodeGif,
+  fpsFor,
+  renderStillText,
+  renderScrollFrames,
+  type GifFrames,
+} from './media'
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+
+// ── State ─────────────────────────────────────────────────
+
+type Mode = 'photo' | 'gif' | 'text'
+let mode: Mode = 'photo'
+let conn: E87Connection | null = null
+let knownDevice: BluetoothDevice | undefined
+let busy = false
+let cancel = false
+
+let photo: ImageBitmap | null = null
+let gif: GifFrames | null = null
+const view: View = { zoom: 1, panX: 0, panY: 0, bg: '#000000' }
+
+let textFrames: HTMLCanvasElement[] = []
+let animTimer: number | null = null
+
+const preview = $<HTMLCanvasElement>('preview')
+preview.width = SIZE
+preview.height = SIZE
+const pctx = preview.getContext('2d')!
+
+// ── Logging & status ─────────────────────────────────────
+
+const logEl = $<HTMLPreElement>('log')
+function log(msg: string): void {
+  const t = new Date().toLocaleTimeString()
+  logEl.textContent += `[${t}] ${msg}\n`
+  const lines = logEl.textContent!.split('\n')
+  if (lines.length > 400) logEl.textContent = lines.slice(-400).join('\n')
+}
+
+function setStatus(msg: string, kind: 'idle' | 'work' | 'ok' | 'err' = 'idle'): void {
+  const el = $('status')
+  el.textContent = msg
+  el.dataset.kind = kind
+}
+
+function setConnected(on: boolean): void {
+  const pill = $('conn-pill')
+  pill.textContent = on ? 'Connected' : knownDevice ? 'Badge remembered' : 'Not connected'
+  pill.dataset.on = on ? '1' : '0'
+}
+
+function setBusy(on: boolean): void {
+  busy = on
+  $<HTMLButtonElement>('send').disabled = on
+  $<HTMLButtonElement>('send').textContent = on ? 'Sending…' : 'Send to badge'
+  $('cancel').hidden = !on
+  document.body.classList.toggle('busy', on)
+}
+
+function setProgress(pct: number | null): void {
+  const bar = $('progress')
+  bar.hidden = pct === null
+  ;($('progress-fill') as HTMLElement).style.width = `${pct ?? 0}%`
+}
+
+// ── Bluetooth ─────────────────────────────────────────────
+
+async function ensureConnected(): Promise<E87Connection> {
+  if (conn?.server?.connected) return conn
+  if (!('bluetooth' in navigator)) {
+    throw new Error('This browser has no Bluetooth access. Open this page in Chrome on Android.')
+  }
+  setStatus(knownDevice ? 'Reconnecting to your badge…' : 'Pick your badge (E87) from the list…', 'work')
+  let c: E87Connection
+  try {
+    c = await connectE87(log, knownDevice)
+  } catch (e) {
+    // A remembered badge may have gone to sleep: fall back to the picker once.
+    if (!knownDevice) throw e
+    log(`Reconnect failed (${(e as Error).message}); showing the picker.`)
+    knownDevice = undefined
+    c = await connectE87(log)
+  }
+  knownDevice = c.device
+  conn = c
+  c.device.addEventListener(
+    'gattserverdisconnected',
+    () => {
+      if (conn === c) {
+        conn = null
+        setConnected(false)
+      }
+    },
+    { once: true },
+  )
+  setConnected(true)
+  const bat = c.batteryLevel
+  $('battery').textContent = bat != null ? `🔋 ${bat}%` : ''
+  return c
+}
+
+async function hangUp(): Promise<void> {
+  if (!conn) return
+  const c = conn
+  conn = null
+  try {
+    await disconnectE87(c, log)
+  } catch {
+    /* already gone */
+  }
+  setConnected(false)
+}
+
+// ── Preview rendering ─────────────────────────────────────
+
+function stopAnim(): void {
+  if (animTimer !== null) {
+    clearTimeout(animTimer)
+    animTimer = null
+  }
+}
+
+function drawPlaceholder(msg: string): void {
+  pctx.fillStyle = '#111'
+  pctx.fillRect(0, 0, SIZE, SIZE)
+  pctx.fillStyle = '#8a8f98'
+  pctx.font = '600 22px system-ui, sans-serif'
+  pctx.textAlign = 'center'
+  pctx.textBaseline = 'middle'
+  pctx.fillText(msg, SIZE / 2, SIZE / 2)
+}
+
+function playFrames(draw: (i: number) => void, count: number, delays: (i: number) => number): void {
+  stopAnim()
+  let i = 0
+  const tick = () => {
+    draw(i)
+    const d = delays(i)
+    i = (i + 1) % count
+    animTimer = window.setTimeout(tick, d)
+  }
+  tick()
+}
+
+function render(): void {
+  stopAnim()
+  if (mode === 'photo') {
+    if (!photo) return drawPlaceholder('Choose a photo')
+    drawCover(pctx, photo, photo.width, photo.height, view)
+  } else if (mode === 'gif') {
+    if (!gif) return drawPlaceholder('Choose a GIF')
+    const g = gif
+    playFrames(
+      (i) => drawCover(pctx, g.frames[i].image, g.width, g.height, view),
+      g.frames.length,
+      (i) => g.frames[i].durationMs,
+    )
+  } else {
+    const opts = textOpts()
+    if (!opts.text.trim()) {
+      textFrames = []
+      return drawPlaceholder('Type something')
+    }
+    if (textStyle() === 'still') {
+      textFrames = [renderStillText(opts)]
+      pctx.drawImage(textFrames[0], 0, 0)
+    } else {
+      textFrames = renderScrollFrames(opts)
+      const f = textFrames
+      playFrames((i) => pctx.drawImage(f[i], 0, 0), f.length, () => 1000 / 12)
+    }
+  }
+}
+
+// ── Inputs ────────────────────────────────────────────────
+
+function textOpts() {
+  return {
+    text: $<HTMLTextAreaElement>('text').value,
+    color: $<HTMLInputElement>('text-color').value,
+    bg: $<HTMLInputElement>('text-bg').value,
+    font: $<HTMLSelectElement>('font').value,
+  }
+}
+function textStyle(): 'still' | 'scroll' {
+  return ($<HTMLInputElement>('style-scroll').checked ? 'scroll' : 'still')
+}
+
+function resetView(): void {
+  view.zoom = 1
+  view.panX = 0
+  view.panY = 0
+  $<HTMLInputElement>('zoom').value = '1'
+}
+
+function setMode(m: Mode): void {
+  mode = m
+  document.querySelectorAll<HTMLButtonElement>('.tab').forEach((b) => {
+    b.setAttribute('aria-selected', String(b.dataset.mode === m))
+  })
+  document.querySelectorAll<HTMLElement>('.panel').forEach((p) => {
+    p.hidden = p.dataset.mode !== m
+  })
+  $('framing').hidden = m === 'text'
+  render()
+}
+
+document.querySelectorAll<HTMLButtonElement>('.tab').forEach((b) => {
+  b.addEventListener('click', () => setMode(b.dataset.mode as Mode))
+})
+
+$<HTMLInputElement>('photo-file').addEventListener('change', async (e) => {
+  const f = (e.target as HTMLInputElement).files?.[0]
+  if (!f) return
+  try {
+    photo?.close()
+    photo = await createImageBitmap(f)
+    resetView()
+    render()
+    setStatus('Drag to position, then tap Send.', 'idle')
+  } catch {
+    setStatus('Could not open that photo. Try a JPG or PNG.', 'err')
+  }
+})
+
+$<HTMLInputElement>('gif-file').addEventListener('change', async (e) => {
+  const f = (e.target as HTMLInputElement).files?.[0]
+  if (!f) return
+  setStatus('Reading GIF…', 'work')
+  try {
+    gif = await decodeGif(f)
+    resetView()
+    render()
+    setStatus(`GIF ready: ${gif.frames.length} frames. Tap Send.`, 'idle')
+  } catch (err) {
+    setStatus((err as Error).message || 'Could not read that GIF.', 'err')
+  }
+})
+
+$<HTMLInputElement>('zoom').addEventListener('input', (e) => {
+  view.zoom = Number((e.target as HTMLInputElement).value)
+  if (mode === 'photo') render()
+})
+$<HTMLInputElement>('bg').addEventListener('input', (e) => {
+  view.bg = (e.target as HTMLInputElement).value
+  if (mode === 'photo') render()
+})
+$('reset').addEventListener('click', () => {
+  resetView()
+  render()
+})
+
+for (const id of ['text', 'text-color', 'text-bg', 'font', 'style-still', 'style-scroll']) {
+  $(id).addEventListener('input', () => mode === 'text' && render())
+}
+
+// Drag to pan (pointer events cover touch and mouse).
+let drag: { x: number; y: number; px: number; py: number } | null = null
+preview.addEventListener('pointerdown', (e) => {
+  if (mode === 'text') return
+  preview.setPointerCapture(e.pointerId)
+  drag = { x: e.clientX, y: e.clientY, px: view.panX, py: view.panY }
+})
+preview.addEventListener('pointermove', (e) => {
+  if (!drag) return
+  const k = SIZE / preview.getBoundingClientRect().width
+  view.panX = drag.px + (e.clientX - drag.x) * k
+  view.panY = drag.py + (e.clientY - drag.y) * k
+  if (mode === 'photo') render()
+})
+const endDrag = () => {
+  if (drag && mode === 'gif') render()
+  drag = null
+}
+preview.addEventListener('pointerup', endDrag)
+preview.addEventListener('pointercancel', endDrag)
+
+// ── Build payload ─────────────────────────────────────────
+
+async function buildPayload(): Promise<{ bytes: Uint8Array; kind: 'image' | 'video'; label: string }> {
+  if (mode === 'photo') {
+    if (!photo) throw new Error('Choose a photo first.')
+    const c = newCanvas()
+    drawCover(c.getContext('2d')!, photo, photo.width, photo.height, view)
+    return { bytes: canvasToJpeg(c, 0.88), kind: 'image', label: 'photo' }
+  }
+  if (mode === 'gif') {
+    if (!gif) throw new Error('Choose a GIF first.')
+    const frames = gif.frames.map((f) => {
+      const c = newCanvas()
+      drawCover(c.getContext('2d')!, f.image, gif!.width, gif!.height, view)
+      return c
+    })
+    const { avi } = await framesToAvi(frames, fpsFor(gif.frames), (m) => setStatus(m, 'work'))
+    return { bytes: avi, kind: 'video', label: 'GIF' }
+  }
+  if (!textFrames.length) throw new Error('Type something first.')
+  if (textFrames.length === 1) return { bytes: canvasToJpeg(textFrames[0], 0.9), kind: 'image', label: 'text' }
+  const { avi } = await framesToAvi(textFrames, 12, (m) => setStatus(m, 'work'))
+  return { bytes: avi, kind: 'video', label: 'scrolling text' }
+}
+
+const kb = (n: number) => `${Math.round(n / 1024)} KB`
+
+$('send').addEventListener('click', async () => {
+  if (busy) return
+  cancel = false
+  setBusy(true)
+  setProgress(null)
+  try {
+    setStatus('Preparing…', 'work')
+    const { bytes, kind, label } = await buildPayload()
+    log(`Payload: ${label}, ${kb(bytes.length)}`)
+    const c = await ensureConnected()
+    setStatus(`Sending ${label} (${kb(bytes.length)})…`, 'work')
+    setProgress(0)
+    const started = Date.now()
+    await writeFileE87({
+      conn: c,
+      payload: bytes,
+      uploadMode: kind,
+      deviceLanguage: 'en',
+      interChunkDelayMs: 0,
+      cancelRequested: () => cancel,
+      log,
+      onProgress: (sent, total) => {
+        const pct = Math.min(100, Math.round((sent / total) * 100))
+        setProgress(pct)
+        setStatus(`Sending ${label}… ${pct}%`, 'work')
+      },
+    })
+    setProgress(100)
+    log(`Upload took ${((Date.now() - started) / 1000).toFixed(1)} s`)
+    // The badge only switches to the new picture once the link drops.
+    await hangUp()
+    setStatus('Done! Your badge should show it in a moment.', 'ok')
+  } catch (err) {
+    const msg = (err as Error).message || String(err)
+    log(`Error: ${msg}`)
+    if (/User cancelled|chooser/i.test(msg)) setStatus('No badge picked. Press the badge’s Bluetooth button and try again.', 'err')
+    else if (/cancelled/i.test(msg)) setStatus('Cancelled.', 'idle')
+    else if (/error status|upload error/i.test(msg)) setStatus('The badge refused the file. Its memory may be full: try a photo instead, or a shorter GIF.', 'err')
+    else setStatus(`Didn’t work: ${msg}. Make sure ZRun is closed and the badge is in pairing mode, then try again.`, 'err')
+    await hangUp()
+  } finally {
+    setBusy(false)
+    setTimeout(() => setProgress(null), 1500)
+  }
+})
+
+$('cancel').addEventListener('click', () => {
+  cancel = true
+})
+
+// Brightness: connect, apply, then let go so the badge leaves its BT screen.
+let brightTimer: number | null = null
+$<HTMLInputElement>('brightness').addEventListener('input', (e) => {
+  const level = Number((e.target as HTMLInputElement).value)
+  $('brightness-val').textContent = `${level}%`
+  if (brightTimer) clearTimeout(brightTimer)
+  brightTimer = window.setTimeout(async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const c = await ensureConnected()
+      await setBrightnessE87(c, level, log)
+      await hangUp()
+      setStatus(`Brightness set to ${level}%.`, 'ok')
+    } catch (err) {
+      setStatus(`Couldn’t set brightness: ${(err as Error).message}`, 'err')
+      await hangUp()
+    } finally {
+      setBusy(false)
+    }
+  }, 600)
+})
+
+// ── Boot ──────────────────────────────────────────────────
+
+if (!('bluetooth' in navigator)) {
+  $('nobt').hidden = false
+}
+setConnected(false)
+setMode('photo')
+setStatus('Choose something to show, then tap Send.', 'idle')

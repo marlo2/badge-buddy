@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#16131f" />
+<title>Badge Buddy</title>
+<style>
+  :root {
+    --bg: #16131f;
+    --card: #221e2e;
+    --line: #342e45;
+    --text: #f3f0fa;
+    --muted: #a79fbc;
+    --accent: #b48cff;
+    --accent-ink: #1b1029;
+    --ok: #6fe0a6;
+    --err: #ff8a8a;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  main { max-width: 480px; margin: 0 auto; padding: 16px 16px 40px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  h1 span { color: var(--accent); }
+  .pill { font-size: 13px; padding: 4px 10px; border-radius: 999px; background: var(--card); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+  .pill[data-on="1"] { color: var(--ok); border-color: #2f5a46; }
+  #battery { font-size: 13px; color: var(--muted); margin-left: 6px; }
+
+  .stage { display: grid; place-items: center; padding: 8px 0 14px; }
+  .ring {
+    width: min(78vw, 300px); aspect-ratio: 1; border-radius: 50%;
+    padding: 10px; background: #0b0910;
+    box-shadow: 0 0 0 4px #d9b8f0, 0 12px 40px rgba(0,0,0,.5);
+  }
+  #preview { width: 100%; height: 100%; border-radius: 50%; display: block; touch-action: none; cursor: grab; background: #111; }
+  .hint { font-size: 13px; color: var(--muted); text-align: center; margin-top: 10px; min-height: 18px; }
+
+  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: var(--card); padding: 5px; border-radius: 14px; border: 1px solid var(--line); }
+  .tab { border: 0; border-radius: 10px; padding: 10px 0; font: inherit; font-weight: 600; color: var(--muted); background: transparent; }
+  .tab[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-top: 12px; }
+  .row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .row:first-child { margin-top: 0; }
+  .row label { flex: 0 0 auto; color: var(--muted); font-size: 14px; min-width: 84px; }
+  input[type=range] { flex: 1; accent-color: var(--accent); }
+  input[type=color] { width: 44px; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: none; padding: 2px; }
+  select, textarea {
+    width: 100%; font: inherit; color: var(--text); background: #18151f;
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px;
+  }
+  textarea { resize: vertical; min-height: 64px; }
+  .file {
+    display: block; text-align: center; padding: 14px; border-radius: 12px;
+    border: 1.5px dashed #5a4f74; color: var(--text); font-weight: 600;
+  }
+  .file input { display: none; }
+  .seg { display: flex; gap: 6px; flex: 1; }
+  .seg label { flex: 1; min-width: 0; text-align: center; padding: 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  .seg input { display: none; }
+  .seg label:has(input:checked) { border-color: var(--accent); color: var(--text); background: #2c2440; }
+  .link { background: none; border: 0; color: var(--accent); font: inherit; font-size: 14px; padding: 0; }
+
+  #send {
+    width: 100%; margin-top: 16px; padding: 16px; border: 0; border-radius: 16px;
+    background: var(--accent); color: var(--accent-ink); font: inherit; font-size: 18px; font-weight: 700;
+  }
+  #send:disabled { opacity: .65; }
+  #cancel { display: block; margin: 8px auto 0; }
+  #cancel[hidden], #progress[hidden] { display: none; }
+  #progress { height: 6px; background: #2b2539; border-radius: 99px; overflow: hidden; margin-top: 12px; }
+  #progress-fill { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  #status { text-align: center; margin-top: 12px; font-size: 15px; color: var(--muted); }
+  #status[data-kind="ok"] { color: var(--ok); }
+  #status[data-kind="err"] { color: var(--err); }
+  #status[data-kind="work"] { color: var(--text); }
+
+  details { margin-top: 14px; }
+  summary { color: var(--muted); font-size: 14px; cursor: pointer; }
+  .help { font-size: 14px; color: var(--muted); }
+  .help ol { padding-left: 20px; margin: 8px 0; }
+  #log { font: 11px/1.4 ui-monospace, Menlo, monospace; color: #c8c1d8; white-space: pre-wrap; max-height: 260px; overflow: auto; background: #110f17; border-radius: 10px; padding: 10px; }
+  .warn { background: #3a1f24; border: 1px solid #6b2f38; color: #ffc9c9; padding: 12px; border-radius: 12px; font-size: 14px; margin-bottom: 12px; }
+  body.busy .tabs, body.busy .panel, body.busy #framing { pointer-events: none; opacity: .6; }
+  footer { margin-top: 18px; font-size: 12px; color: #6f6885; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Badge <span>Buddy</span></h1>
+    <div><span class="pill" id="conn-pill">Not connected</span><span id="battery"></span></div>
+  </header>
+
+  <div class="warn" id="nobt" hidden>
+    This browser can't use Bluetooth. Open this page in <b>Chrome on Android</b> (or Chrome on a computer).
+  </div>
+
+  <div class="stage">
+    <div class="ring"><canvas id="preview" aria-label="Badge preview"></canvas></div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" data-mode="photo" role="tab">Photo</button>
+    <button class="tab" data-mode="gif" role="tab">GIF</button>
+    <button class="tab" data-mode="text" role="tab">Text</button>
+  </div>
+
+  <section class="card panel" data-mode="photo">
+    <label class="file">📷 Choose photo<input type="file" id="photo-file" accept="image/*" /></label>
+  </section>
+
+  <section class="card panel" data-mode="gif" hidden>
+    <label class="file">🎞️ Choose GIF<input type="file" id="gif-file" accept="image/gif,image/webp" /></label>
+  </section>
+
+  <section class="card panel" data-mode="text" hidden>
+    <textarea id="text" maxlength="80" placeholder="Type your message">Happy National Day!</textarea>
+    <div class="row">
+      <label>Style</label>
+      <div class="seg">
+        <label><input type="radio" name="style" id="style-still" checked />Still</label>
+        <label><input type="radio" name="style" id="style-scroll" />Scrolling</label>
+      </div>
+    </div>
+    <div class="row">
+      <label>Font</label>
+      <select id="font">
+        <option value="system-ui, sans-serif">Bold sans</option>
+        <option value="ui-rounded, 'Arial Rounded MT Bold', system-ui, sans-serif">Rounded</option>
+        <option value="Georgia, 'Times New Roman', serif">Serif</option>
+        <option value="Impact, 'Arial Black', sans-serif">Poster</option>
+        <option value="ui-monospace, 'Courier New', monospace">Typewriter</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>Text color</label><input type="color" id="text-color" value="#ffffff" />
+      <label style="min-width:auto">Background</label><input type="color" id="text-bg" value="#6a2bd9" />
+    </div>
+  </section>
+
+  <section class="card" id="framing">
+    <div class="row">
+      <label>Zoom</label><input type="range" id="zoom" min="0.5" max="3" step="0.01" value="1" />
+    </div>
+    <div class="row">
+      <label>Background</label><input type="color" id="bg" value="#000000" />
+      <span style="flex:1"></span>
+      <button class="link" id="reset">Reset position</button>
+    </div>
+  </section>
+
+  <button id="send">Send to badge</button>
+  <button class="link" id="cancel" hidden>Cancel</button>
+  <div id="progress" hidden><div id="progress-fill"></div></div>
+  <div id="status"></div>
+
+  <details>
+    <summary>Badge settings</summary>
+    <div class="card">
+      <div class="row">
+        <label>Brightness</label><input type="range" id="brightness" min="10" max="100" step="5" value="80" />
+        <span id="brightness-val" style="width:44px;text-align:right">80%</span>
+      </div>
+    </div>
+  </details>
+
+  <details>
+    <summary>How to use</summary>
+    <div class="card help">
+      <ol>
+        <li>Close ZRun and turn your phone's Bluetooth off and on. The badge only talks to one app at a time.</li>
+        <li>Press the badge's Bluetooth button so it shows <b>Pairing mode</b>.</li>
+        <li>Pick a photo, GIF or text and tap <b>Send to badge</b>.</li>
+        <li>The first time, choose <b>E87</b> from the list. After that the app remembers it until you close the page.</li>
+        <li>When it says Done, the app lets go and the badge switches to your picture.</li>
+      </ol>
+      Photos send in a few seconds. GIFs and scrolling text take longer.
+    </div>
+  </details>
+
+  <details>
+    <summary>Activity log</summary>
+    <pre id="log"></pre>
+  </details>
+
+  <footer>No ads. No accounts. Built on the open-source E87 protocol work by hybridherbst and the AuraCast project (MIT).</footer>
+</main>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

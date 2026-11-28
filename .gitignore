@@ -1,0 +1,4 @@
+node_modules
+dist
+tests/*.png
+tests/__pycache__
