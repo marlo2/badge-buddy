@@ -6,7 +6,7 @@ import { encode as jpegEncode } from 'jpeg-js'
 import { buildMjpgAvi, sanitizeJpegForBadge } from './avi-builder'
 
 export const SIZE = 368 // badge picture size in pixels
-export const MAX_ANIM_BYTES = 400_000 // keeps transfers reasonably quick
+export const MAX_ANIM_BYTES = 560_000 // keeps transfers reasonably quick
 export const MAX_FRAMES = 90
 
 export interface View {
@@ -66,9 +66,15 @@ export async function framesToAvi(
   for (const q of steps) {
     onStep?.(`Packing ${frames.length} frames…`)
     const jpegs: Uint8Array[] = []
+    const seen = new Map<HTMLCanvasElement, Uint8Array>() // held frames repeat the same canvas
     for (const f of frames) {
-      jpegs.push(canvasToJpeg(f, q))
-      await yieldUi()
+      let j = seen.get(f)
+      if (!j) {
+        j = canvasToJpeg(f, q)
+        seen.set(f, j)
+        await yieldUi()
+      }
+      jpegs.push(j)
     }
     last = buildMjpgAvi(jpegs, { fps, width: SIZE, height: SIZE })
     lastQ = q
@@ -113,9 +119,17 @@ export async function decodeGif(file: File): Promise<GifFrames> {
   }
 }
 
+/**
+ * Playback rate for a GIF. The AVI plays at one fixed rate, so we run at the
+ * speed of the quickest frame and repeat slower frames (see the GIF sender),
+ * backing off if that would mean too many frames for the badge.
+ */
 export function fpsFor(frames: { durationMs: number }[]): number {
-  const avg = frames.reduce((s, f) => s + f.durationMs, 0) / frames.length
-  return Math.max(1, Math.min(25, Math.round(1000 / Math.max(20, avg))))
+  const minD = Math.max(40, Math.min(...frames.map((f) => f.durationMs)))
+  let fps = Math.max(1, Math.min(25, Math.round(1000 / minD)))
+  const total = (r: number) => frames.reduce((s, f) => s + Math.max(1, Math.round((f.durationMs * r) / 1000)), 0)
+  while (fps > 1 && total(fps) > 150) fps--
+  return fps
 }
 
 // ── Text ───────────────────────────────────────────────────
