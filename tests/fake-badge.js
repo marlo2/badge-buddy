@@ -69,6 +69,7 @@
       const size = ((body[1] << 24) | (body[2] << 16) | (body[3] << 8) | body[4]) >>> 0
       meta = { size, crc: (body[5] << 8) | body[6], name: new TextDecoder().decode(body.slice(9, body.length - 1)) }
       S.meta = meta; buf = new Uint8Array(size); nextOff = CHUNK; committed = false
+      if ((window.__badgeOpts || {}).refuse) return ae02.emit(frame(0x00, 0x1b, [0x01, body[0]]))
       if (size <= CHUNK) nextOff = size
       ae02.emit(frame(0x00, 0x1b, [0x00, body[0], CHUNK >> 8, CHUNK & 0xff]))
       return setTimeout(requestWindow, 20)
@@ -78,7 +79,7 @@
       if (body[1] !== 0x1d) S.errors.push('data frame marker')
       if (crc16(payload) !== ((body[3] << 8) | body[4])) { S.chunkCrcFails++; return }
       buf.set(payload, winStart + winGot); winGot += payload.length
-      if (winGot >= winSize) { if (winStart !== 0) nextOff = winStart + winSize; setTimeout(requestWindow, 5) }
+      if (winGot >= winSize) { if (winStart !== 0) nextOff = winStart + winSize; setTimeout(requestWindow, (window.__badgeOpts || {}).slow ? 400 : 5) }
       return
     }
     if (flag === 0x00 && cmd === 0x20) {
@@ -102,5 +103,9 @@
     async getPrimaryService(u) { if (u === 0x180f) throw new Error('no battery svc'); const s = services.find((x) => x.uuid.includes(String(typeof u === 'number' ? u.toString(16) : u))); if (!s) throw new Error('nf'); return s },
   }
   device.gatt.device = device
-  Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async () => { S.pickerCalls++; return device } } })
+  const opts = () => window.__badgeOpts || {}
+  if (!opts().noBluetooth) Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async () => {
+    S.pickerCalls++
+    if (opts().cancelPicker) throw new DOMException('User cancelled the requestDevice() chooser.', 'NotFoundError')
+    return device } } })
 })()

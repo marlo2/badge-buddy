@@ -1752,6 +1752,13 @@ export async function writeFileE87(opts: UploadOptions): Promise<void> {
 
     await sendE87Frame(0xc0, 0x1b, metaBody)
     const metaAck = await waitFrame((f) => f.cmd === 0x1b, 8000, 'ack cmd 0x1b')
+    // Badge Buddy patch: a non-zero status means the badge turned the file
+    // down (usually storage full). Say so now instead of waiting for a
+    // window ack that will never come.
+    if (metaAck.body.length >= 1 && metaAck.body[0] !== 0x00) {
+      log(`Badge refused the file: 0x1b status 0x${metaAck.body[0].toString(16)}`)
+      throw new Error(`BADGE_REFUSED status 0x${metaAck.body[0].toString(16)}`)
+    }
 
     let chunkSize = E87_DATA_CHUNK_SIZE
     if (metaAck.body.length >= 4) {

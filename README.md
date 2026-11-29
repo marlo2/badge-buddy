@@ -9,7 +9,11 @@ Send today's National Days card, a photo, an animated GIF or text to the badge s
 2. Press the badge's Bluetooth button so it shows *Pairing mode*.
 3. Pick a photo, GIF or text and tap **Send to badge**, then choose **E87**.
 
-Works in Chrome/Edge on Android, Windows, Mac, Linux and ChromeOS. iPhone browsers don't support Web Bluetooth.
+Works in Chrome/Edge on Android, Windows, Mac, Linux and ChromeOS. iPhone and iPad browsers don't support Web Bluetooth;
+on iPhone use the free Bluefy browser app.
+
+**Install it like an app:** Android: tap *Install* at the top of the page (or Chrome ⋮ → Add to Home screen).
+iPhone/iPad: Share → Add to Home Screen. It opens full-screen and works offline (except National Days, which need the API).
 
 ## Today card
 The **Today** tab shows the date, a couple of that day's National Days and "Celebrate Every Day".
@@ -34,4 +38,5 @@ One small change: `connectE87` accepts a remembered device so you aren't shown t
     npm install
     npx vite build        # single-file output in dist/index.html
     npx tsx tests/auth.test.ts
-    python3 tests/run.py  # end-to-end test against a simulated badge (needs Playwright + Chrome)
+    python3 tests/run.py    # end-to-end test against a simulated badge (needs Playwright + Chrome)
+    python3 tests/audit.py  # full feature audit (33 checks); needs a local tests/fixtures.local.json

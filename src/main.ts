@@ -424,7 +424,8 @@ $('send').addEventListener('click', async () => {
     log(`Error: ${msg}`)
     if (/User cancelled|chooser/i.test(msg)) setStatus('No badge picked. Press the badge’s Bluetooth button and try again.', 'err')
     else if (/cancelled/i.test(msg)) setStatus('Cancelled.', 'idle')
-    else if (/error status|upload error/i.test(msg)) setStatus('The badge refused the file. Its memory may be full: try a photo instead, or a shorter GIF.', 'err')
+    else if (/BADGE_REFUSED|error status|upload error/i.test(msg)) setStatus('The badge turned the file down. Its memory is probably full: delete a few old pictures in ZRun, then try again.', 'err')
+    else if (/initial window ACK/i.test(msg)) setStatus('The badge connected but didn’t start the transfer. Turn the badge off and on, and if it happens again, delete a few old pictures in ZRun (its memory may be full).', 'err')
     else setStatus(`Didn’t work: ${msg}. Make sure ZRun is closed and the badge is in pairing mode, then try again.`, 'err')
     await hangUp()
   } finally {
@@ -711,11 +712,49 @@ $<HTMLInputElement>('show-secs').addEventListener('input', (e) => {
 
 // ── Boot ──────────────────────────────────────────────────
 
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true
 if (!('bluetooth' in navigator)) {
   $('nobt').hidden = false
+  if (isIOS) {
+    $('nobt-msg').innerHTML =
+      'iPhone and iPad browsers can’t talk to Bluetooth badges (Apple blocks it). Open this page in the free <b>Bluefy</b> browser app to send from your iPhone, or use Chrome on Android.'
+  }
+}
+
+// ── Install (home-screen app) ─────────────────────────────
+
+let installEvent: (Event & { prompt: () => Promise<void>; userChoice: Promise<unknown> }) | null = null
+const dismissed = () => { try { return localStorage.getItem('install-dismissed') === '1' } catch { return false } }
+const dismiss = (id: string) => () => {
+  $(id).hidden = true
+  try { localStorage.setItem('install-dismissed', '1') } catch { /* private mode */ }
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault()
+  installEvent = e as typeof installEvent
+  if (!dismissed()) $('install').hidden = false
+})
+window.addEventListener('appinstalled', () => {
+  $('install').hidden = true
+  setStatus('Installed! Badge Buddy is on your home screen.', 'ok')
+})
+$('install-btn').addEventListener('click', async () => {
+  if (!installEvent) return
+  await installEvent.prompt()
+  await installEvent.userChoice
+  installEvent = null
+  $('install').hidden = true
+})
+$('install-x').addEventListener('click', dismiss('install'))
+$('ios-x').addEventListener('click', dismiss('ios-install'))
+if (isIOS && !standalone && !dismissed()) $('ios-install').hidden = false
+
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => { /* offline support is optional */ })
 }
 setConnected(false)
 loadDay(new Date())
 setMode('today')
-setStatus('Today’s National Days are ready. Tap Send.', 'idle')
+setStatus('Pick what to show, then tap Send.', 'idle')
 Promise.all([loadFonts(), loadArt()]).then(() => mode === 'today' && render())
