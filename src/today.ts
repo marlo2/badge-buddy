@@ -3,7 +3,7 @@ import { SIZE, newCanvas } from './media'
 import type { NationalDay } from './days'
 import { KEYWORDS, CATEGORY, DEFAULT_ART, SVGS } from './art'
 
-const ART = new Map<string, HTMLImageElement>()
+export const ART = new Map<string, HTMLImageElement>()
 
 /** Decode the bundled Twemoji SVGs once so cards can draw them synchronously. */
 export async function loadArt(): Promise<void> {
@@ -115,8 +115,8 @@ export const THEMES: Theme[] = [
   { id: 'night', label: 'Night', bg: '#111827', ink: '#ffffff', accent: '#ff5a62', rule: 'rgba(255,255,255,.35)' },
 ]
 
-const DISPLAY = "'Bebas Neue', Impact, 'Arial Narrow', sans-serif"
-const SERIF = "'Playfair Display', Georgia, serif"
+export const DISPLAY = "'Bebas Neue', Impact, 'Arial Narrow', sans-serif"
+export const SERIF = "'Playfair Display', Georgia, serif"
 
 export async function loadFonts(): Promise<void> {
   try {
@@ -130,7 +130,7 @@ export async function loadFonts(): Promise<void> {
 }
 
 /** Break text into at most `maxLines` lines that fit `maxW`, shrinking the font as needed. */
-function fit(ctx: CanvasRenderingContext2D, text: string, font: (px: number) => string, start: number, maxW: number, maxLines: number) {
+export function fit(ctx: CanvasRenderingContext2D, text: string, font: (px: number) => string, start: number, maxW: number, maxLines: number) {
   const words = text.split(/\s+/)
   for (let px = start; px >= 14; px -= 1) {
     ctx.font = font(px)

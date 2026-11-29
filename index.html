@@ -43,8 +43,8 @@
   #preview { width: 100%; height: 100%; border-radius: 50%; display: block; touch-action: none; cursor: grab; background: #111; }
   .hint { font-size: 13px; color: var(--muted); text-align: center; margin-top: 10px; min-height: 18px; }
 
-  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; background: var(--card); padding: 5px; border-radius: 14px; border: 1px solid var(--line); }
-  .tab { border: 0; border-radius: 10px; padding: 10px 0; font: inherit; font-weight: 600; color: var(--muted); background: transparent; }
+  .tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; background: var(--card); padding: 5px; border-radius: 14px; border: 1px solid var(--line); }
+  .tab { border: 0; border-radius: 10px; padding: 10px 0; font-size: 15px; font: inherit; font-weight: 600; color: var(--muted); background: transparent; }
   .tab[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
 
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-top: 12px; }
@@ -95,6 +95,15 @@
   #today-list { margin-top: 8px; display: grid; gap: 4px; max-height: 240px; overflow: auto; }
   .day { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: #1b1724; font-size: 15px; }
   .day input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+  .scr { background: #1b1724; border-radius: 12px; padding: 10px; margin-bottom: 8px; display: grid; gap: 8px; }
+  .scr-head { display: flex; align-items: center; gap: 6px; }
+  .scr-head b { flex: 1; font-size: 15px; }
+  .mini { min-width: 36px; min-height: 36px; border-radius: 10px; border: 1px solid var(--line); background: #241f31; color: var(--text); font: inherit; font-size: 15px; }
+  .mini:disabled { opacity: .35; }
+  .mini.wide { padding: 0 10px; }
+  .adds { display: flex; flex-wrap: wrap; gap: 6px; }
+  .txt { width: 100%; font: inherit; color: var(--text); background: #18151f; border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; }
+  .file.small { padding: 10px; font-size: 15px; }
   footer { margin-top: 18px; font-size: 12px; color: #6f6885; text-align: center; }
 </style>
 </head>
@@ -115,6 +124,7 @@
 
   <div class="tabs" role="tablist">
     <button class="tab" data-mode="today" role="tab">Today</button>
+    <button class="tab" data-mode="show" role="tab">Show</button>
     <button class="tab" data-mode="photo" role="tab">Photo</button>
     <button class="tab" data-mode="gif" role="tab">GIF</button>
     <button class="tab" data-mode="text" role="tab">Text</button>
@@ -149,6 +159,24 @@
         <label><input type="radio" name="theme" value="night" />Night</label>
       </div>
     </div>
+  </section>
+
+  <section class="card panel" data-mode="show" hidden>
+    <div id="show-list"></div>
+    <div class="adds">
+      <button class="mini wide" data-add="day">+ National Day</button>
+      <button class="mini wide" data-add="name">+ Name</button>
+      <button class="mini wide" data-add="photo">+ Photo</button>
+      <button class="mini wide" data-add="text">+ Text</button>
+      <button class="mini wide" data-add="intro">+ Today</button>
+      <button class="mini wide" data-add="finale">+ Celebrate</button>
+    </div>
+    <button class="link" id="show-days" style="margin-top:10px">Use the National Days picked on the Today tab</button>
+    <div class="row">
+      <label>Each screen</label><input type="range" id="show-secs" min="2" max="6" step="1" value="3" />
+      <span id="show-secs-val" style="width:40px;text-align:right">3 s</span>
+    </div>
+    <p class="sub" id="show-info" style="margin:8px 0 0"></p>
   </section>
 
   <section class="card panel" data-mode="photo" hidden>

@@ -20,6 +20,10 @@ Each National Day gets its own card with a matching graphic, rotating on the bad
 Graphics are [Twemoji](https://github.com/jdecked/twemoji) (CC-BY 4.0), chosen by keyword in `scripts/build-art.mjs`;
 run `node scripts/build-art.mjs` after editing the keyword list.
 
+## Show
+The **Show** tab strings screens together with crossfades: Today (date), National Days, a Name screen,
+Photos, Text and a Celebrate Every Day finale. Reorder, remove and set seconds per screen. Plays at 3 fps.
+
 ## Credits
 The Bluetooth protocol code (`src/lib/e87-protocol.ts`, `src/jl-auth.ts`, `src/avi-builder.ts`) comes from
 [AuraCast](https://github.com/Manaiakalani/auracast), built on the reverse-engineering work in

@@ -24,12 +24,13 @@ import {
 } from './media'
 import { fetchNationalDays, pickDays, apiKey, type NationalDay } from './days'
 import { renderToday, renderDayCard, loadFonts, loadArt, THEMES } from './today'
+import { buildShow, SHOW_FPS, type Screen } from './show'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
 // ── State ─────────────────────────────────────────────────
 
-type Mode = 'today' | 'photo' | 'gif' | 'text'
+type Mode = 'today' | 'show' | 'photo' | 'gif' | 'text'
 let mode: Mode = 'today'
 let conn: E87Connection | null = null
 let knownDevice: BluetoothDevice | undefined
@@ -50,6 +51,12 @@ let todayChosen: string[] = []
 let todaySeed = 0
 let todayTheme = THEMES[0]
 let todayCard: HTMLCanvasElement | null = null
+// Show builder state
+let show: Screen[] = [{ kind: 'intro' }, { kind: 'finale', url: 'NationalDayCalendar.com' }]
+let showSeconds = 3
+let showFrames: HTMLCanvasElement[] = []
+let showTimer: number | null = null
+
 let todayRotate = true // one card per National Day, cycling
 let todayHold = 4 // seconds each card stays up
 const maxChosen = () => (todayRotate ? 8 : 3)
@@ -184,6 +191,14 @@ function playFrames(draw: (i: number) => void, count: number, delays: (i: number
 
 function render(): void {
   stopAnim()
+  if (mode === 'show') {
+    showFrames = buildShow(show, showSeconds, { date: todayDate, dayCount: show.filter((x) => x.kind === 'day').length })
+    const f = showFrames
+    if (!f.length) return drawPlaceholder('Add a screen')
+    playFrames((i) => pctx.drawImage(f[i], 0, 0), f.length, () => 1000 / SHOW_FPS)
+    showInfo()
+    return
+  }
   if (mode === 'today') {
     const cards = todayCards()
     todayCard = cards[0]
@@ -248,7 +263,8 @@ function setMode(m: Mode): void {
   document.querySelectorAll<HTMLElement>('.panel').forEach((p) => {
     p.hidden = p.dataset.mode !== m
   })
-  $('framing').hidden = m === 'text' || m === 'today'
+  $('framing').hidden = m === 'text' || m === 'today' || m === 'show'
+  if (m === 'show') drawShowList()
   render()
 }
 
@@ -325,6 +341,12 @@ preview.addEventListener('pointercancel', endDrag)
 // ── Build payload ─────────────────────────────────────────
 
 async function buildPayload(): Promise<{ bytes: Uint8Array; kind: 'image' | 'video'; label: string }> {
+  if (mode === 'show') {
+    if (!show.length) throw new Error('Add at least one screen.')
+    const frames = buildShow(show, showSeconds, { date: todayDate, dayCount: show.filter((x) => x.kind === 'day').length })
+    const { avi } = await framesToAvi(frames, SHOW_FPS, (m) => setStatus(m, 'work'), MAX_GIF_BYTES)
+    return { bytes: avi, kind: 'video', label: `show (${show.length} screens)` }
+  }
   if (mode === 'today') {
     if (!todayChosen.length) throw new Error('Pick at least one National Day.')
     const cards = todayCards()
@@ -554,6 +576,137 @@ document.querySelectorAll<HTMLInputElement>('input[name=gspeed]').forEach((r) =>
     gifSpeed = Number(r.value)
     if (mode === 'gif') render()
   })
+})
+
+// ── Show builder ──────────────────────────────────────────
+
+const LABELS: Record<Screen['kind'], string> = {
+  intro: 'Today (date)', day: 'National Day', name: 'Name', photo: 'Photo', text: 'Text', finale: 'Celebrate Every Day',
+}
+
+function showInfo(): void {
+  const secs = showFrames.length / SHOW_FPS
+  $('show-info').textContent = `${show.length} screen${show.length === 1 ? '' : 's'} · ${secs.toFixed(0)} second loop · date from the Today tab (${todayDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`
+}
+
+let showRerender: number | null = null
+function showChanged(): void {
+  if (showRerender) clearTimeout(showRerender)
+  showRerender = window.setTimeout(() => mode === 'show' && render(), 350)
+}
+
+function field(placeholder: string, value: string, onInput: (v: string) => void, max = 40): HTMLInputElement {
+  const el = document.createElement('input')
+  el.type = 'text'
+  el.className = 'txt'
+  el.placeholder = placeholder
+  el.value = value
+  el.maxLength = max
+  el.addEventListener('input', () => {
+    onInput(el.value)
+    showChanged()
+  })
+  return el
+}
+
+function drawShowList(): void {
+  const list = $('show-list')
+  list.innerHTML = ''
+  show.forEach((sc, i) => {
+    const row = document.createElement('div')
+    row.className = 'scr'
+    const head = document.createElement('div')
+    head.className = 'scr-head'
+    const title = document.createElement('b')
+    title.textContent = `${i + 1}. ${LABELS[sc.kind]}`
+    head.append(title)
+    const mkBtn = (label: string, aria: string, fn: () => void, disabled = false) => {
+      const b = document.createElement('button')
+      b.className = 'mini'
+      b.textContent = label
+      b.setAttribute('aria-label', aria)
+      b.disabled = disabled
+      b.addEventListener('click', () => {
+        fn()
+        drawShowList()
+        render()
+      })
+      head.append(b)
+    }
+    mkBtn('↑', 'Move up', () => { [show[i - 1], show[i]] = [show[i], show[i - 1]] }, i === 0)
+    mkBtn('↓', 'Move down', () => { [show[i + 1], show[i]] = [show[i], show[i + 1]] }, i === show.length - 1)
+    mkBtn('✕', 'Remove', () => { show.splice(i, 1) })
+    row.append(head)
+    if (sc.kind === 'day') row.append(field('National Day name', sc.name, (v) => (sc.name = v), 60))
+    if (sc.kind === 'name') {
+      row.append(field('Name', sc.name, (v) => (sc.name = v), 30))
+      row.append(field('Title or tagline (optional)', sc.title, (v) => (sc.title = v), 40))
+    }
+    if (sc.kind === 'text') row.append(field('Your text', sc.text, (v) => (sc.text = v), 50))
+    if (sc.kind === 'finale') row.append(field('Website line (optional)', sc.url, (v) => (sc.url = v), 30))
+    if (sc.kind === 'photo') {
+      const lab = document.createElement('label')
+      lab.className = 'file small'
+      lab.textContent = sc.image ? '📷 Change photo' : '📷 Choose photo'
+      const inp = document.createElement('input')
+      inp.type = 'file'
+      inp.accept = 'image/*'
+      inp.addEventListener('change', async () => {
+        const f = inp.files?.[0]
+        if (!f) return
+        try {
+          sc.image = await createImageBitmap(f)
+          lab.firstChild!.textContent = '📷 Change photo'
+          render()
+        } catch {
+          setStatus('Could not open that photo.', 'err')
+        }
+      })
+      lab.append(inp)
+      row.append(lab, field('Caption (optional)', sc.caption, (v) => (sc.caption = v), 30))
+    }
+    list.append(row)
+  })
+}
+
+function addScreen(sc: Screen): void {
+  // New screens go before the finale, if there is one at the end.
+  const at = show.length && show[show.length - 1].kind === 'finale' ? show.length - 1 : show.length
+  show.splice(at, 0, sc)
+  drawShowList()
+  render()
+}
+
+document.querySelectorAll<HTMLButtonElement>('[data-add]').forEach((b) => {
+  b.addEventListener('click', () => {
+    const k = b.dataset.add as Screen['kind']
+    if (k === 'intro') { show.unshift({ kind: 'intro' }); drawShowList(); render(); return }
+    if (k === 'finale') { show.push({ kind: 'finale', url: 'NationalDayCalendar.com' }); drawShowList(); render(); return }
+    if (k === 'day') addScreen({ kind: 'day', name: '', category: '' })
+    if (k === 'name') addScreen({ kind: 'name', name: '', title: '' })
+    if (k === 'photo') addScreen({ kind: 'photo', image: null, caption: '' })
+    if (k === 'text') addScreen({ kind: 'text', text: '' })
+  })
+})
+
+$('show-days').addEventListener('click', () => {
+  const chosen = todayAll.filter((d) => todayChosen.includes(d.name))
+  if (!chosen.length) {
+    setStatus(apiKey() ? 'Pick National Days on the Today tab first.' : 'Connect your NDC API key (Badge settings) to load National Days, or add them by name.', 'idle')
+    return
+  }
+  show = show.filter((x) => x.kind !== 'day')
+  const firstMid = show.findIndex((x) => x.kind !== 'intro')
+  const at = firstMid < 0 ? show.length : firstMid
+  show.splice(at, 0, ...chosen.map((d) => ({ kind: 'day' as const, name: d.name, category: d.category })))
+  drawShowList()
+  render()
+})
+
+$<HTMLInputElement>('show-secs').addEventListener('input', (e) => {
+  showSeconds = Number((e.target as HTMLInputElement).value)
+  $('show-secs-val').textContent = `${showSeconds} s`
+  showChanged()
 })
 
 // ── Boot ──────────────────────────────────────────────────
