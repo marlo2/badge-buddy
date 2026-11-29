@@ -15,6 +15,7 @@ import {
   drawCover,
   canvasToJpeg,
   framesToAvi,
+  MAX_GIF_BYTES,
   decodeGif,
   fpsFor,
   renderStillText,
@@ -348,7 +349,7 @@ async function buildPayload(): Promise<{ bytes: Uint8Array; kind: 'image' | 'vid
       const hold = Math.max(1, Math.round((f.durationMs * fps) / 1000))
       return Array(hold).fill(c) as HTMLCanvasElement[]
     })
-    const { avi } = await framesToAvi(frames, fps, (m) => setStatus(m, 'work'))
+    const { avi } = await framesToAvi(frames, fps, (m) => setStatus(m, 'work'), MAX_GIF_BYTES)
     return { bytes: avi, kind: 'video', label: 'GIF' }
   }
   if (!textFrames.length) throw new Error('Type something first.')

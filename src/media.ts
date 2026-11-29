@@ -7,6 +7,7 @@ import { buildMjpgAvi, sanitizeJpegForBadge } from './avi-builder'
 
 export const SIZE = 368 // badge picture size in pixels
 export const MAX_ANIM_BYTES = 560_000 // keeps transfers reasonably quick
+export const MAX_GIF_BYTES = 880_000 // GIF shows get more room; the badge takes ~900 KB per file
 export const MAX_FRAMES = 90
 
 export interface View {
@@ -59,6 +60,7 @@ export async function framesToAvi(
   frames: HTMLCanvasElement[],
   fps: number,
   onStep?: (msg: string) => void,
+  budget = MAX_ANIM_BYTES,
 ): Promise<{ avi: Uint8Array; quality: number }> {
   const steps = [0.8, 0.68, 0.56, 0.45, 0.35, 0.26]
   let last: Uint8Array | null = null
@@ -78,7 +80,7 @@ export async function framesToAvi(
     }
     last = buildMjpgAvi(jpegs, { fps, width: SIZE, height: SIZE })
     lastQ = q
-    if (last.length <= MAX_ANIM_BYTES) break
+    if (last.length <= budget) break
   }
   return { avi: last!, quality: lastQ }
 }
