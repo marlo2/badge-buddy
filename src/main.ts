@@ -38,6 +38,7 @@ let cancel = false
 
 let photo: ImageBitmap | null = null
 let gif: GifFrames | null = null
+let gifSpeed = 1 // playback multiplier for the GIF tab
 const view: View = { zoom: 1, panX: 0, panY: 0, bg: '#000000' }
 
 let textFrames: HTMLCanvasElement[] = []
@@ -199,7 +200,7 @@ function render(): void {
     playFrames(
       (i) => drawCover(pctx, g.frames[i].image, g.width, g.height, view),
       g.frames.length,
-      (i) => g.frames[i].durationMs,
+      (i) => g.frames[i].durationMs / gifSpeed,
     )
   } else {
     const opts = textOpts()
@@ -341,7 +342,8 @@ async function buildPayload(): Promise<{ bytes: Uint8Array; kind: 'image' | 'vid
   }
   if (mode === 'gif') {
     if (!gif) throw new Error('Choose a GIF first.')
-    const fps = fpsFor(gif.frames)
+    const baseFps = fpsFor(gif.frames)
+    const fps = baseFps
     // Repeat slow frames so each stays up as long as the GIF says (the AVI runs at one fixed rate).
     const frames = gif.frames.flatMap((f) => {
       const c = newCanvas()
@@ -349,7 +351,10 @@ async function buildPayload(): Promise<{ bytes: Uint8Array; kind: 'image' | 'vid
       const hold = Math.max(1, Math.round((f.durationMs * fps) / 1000))
       return Array(hold).fill(c) as HTMLCanvasElement[]
     })
-    const { avi } = await framesToAvi(frames, fps, (m) => setStatus(m, 'work'), MAX_GIF_BYTES)
+    // Speed only changes the playback rate, so the file size stays the same.
+    const outFps = Math.max(1, Math.round(baseFps * gifSpeed))
+    log(`GIF: ${frames.length} frames at ${outFps} fps (${(frames.length / outFps).toFixed(1)} s loop)`)
+    const { avi } = await framesToAvi(frames, outFps, (m) => setStatus(m, 'work'), MAX_GIF_BYTES)
     return { bytes: avi, kind: 'video', label: 'GIF' }
   }
   if (!textFrames.length) throw new Error('Type something first.')
@@ -542,6 +547,13 @@ $<HTMLInputElement>('hold').addEventListener('input', (e) => {
   todayHold = Number((e.target as HTMLInputElement).value)
   $('hold-val').textContent = `${todayHold} s`
   if (mode === 'today') render()
+})
+
+document.querySelectorAll<HTMLInputElement>('input[name=gspeed]').forEach((r) => {
+  r.addEventListener('change', () => {
+    gifSpeed = Number(r.value)
+    if (mode === 'gif') render()
+  })
 })
 
 // ── Boot ──────────────────────────────────────────────────
