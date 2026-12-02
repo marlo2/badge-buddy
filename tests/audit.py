@@ -16,16 +16,20 @@ def avi_info(raw):
     i = raw.find(b'avih'); us = struct.unpack('<I', raw[i+8:i+12])[0]; n = struct.unpack('<I', raw[i+24:i+28])[0]
     return round(1e6/us, 2), n
 
-async def page(p, opts=None, key=True, width=412):
+async def page(p, opts=None, feed=True, width=412):
     b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
     pg = await b.new_page(viewport={'width': width, 'height': 900})
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     await pg.add_init_script(script=f'window.__badgeOpts = {json.dumps(opts or {})};')
     await pg.add_init_script(path='/home/claude/badge-app/tests/fake-badge.js')
-    days = [{'name': n, 'type': 'National Day', 'category': c} for n, c in FIX['names']]
-    await pg.add_init_script(script=("localStorage.setItem('ndc-api-key','k');" if key else '') +
-        "const D=%s; window.__apiCalls=0; window.fetch=async(u,o)=>{window.__apiCalls++; const d=String(u).split('/date/')[1]; return new Response(JSON.stringify({date:d,count:D.length,observances:D.map(x=>({...x,date:d}))}),{status:200})};" % json.dumps(days))
+    # Stand-in for the public celebrations-for-date feed (real names from the private fixture),
+    # including the "Birthdays & Events" entry the app must skip. feed=False simulates the
+    # browser blocking the request (site not on the API's allowed list).
+    days = [{'name': n, 'category': c, 'url': '/celebrations/x', 'hashtags': [], 'notes': None} for n, c in FIX['names']]
+    days.append({'name': 'December 2 | Birthdays & Events', 'category': 'Birthdays and Events', 'url': '/celebrations/december-2-birthdays-events', 'hashtags': [], 'notes': None})
+    await pg.add_init_script(script=
+        "const D=%s; const FEED=%s; window.__apiCalls=0; window.fetch=async(u,o)=>{window.__apiCalls++; if(!FEED) throw new TypeError('Failed to fetch'); const d=new URL(String(u)).searchParams.get('date'); return new Response(JSON.stringify({date:d,days:D,source:'celebrations'}),{status:200})};" % (json.dumps(days), 'true' if feed else 'false'))
     await pg.goto(APP)
     await pg.wait_for_timeout(700)
     return b, pg, errs
@@ -44,20 +48,32 @@ async def main():
         # ── Today ──
         b, pg, errs = await page(p)
         n_days = await pg.locator('.day').count()
-        check('Today: loads National Days from API', n_days == len(FIX['names']), f'{n_days} listed')
-        check('Today: rotation is default, all upbeat days picked', await pg.locator('.day input:checked').count() >= 2)
+        names = await pg.locator('.day span').all_text_contents()
+        check('Today: loads National Days from the public feed', n_days == len(FIX['names']), f'{n_days} listed')
+        check('Today: skips the Birthdays & Events entry', not any('Birthdays' in x for x in names))
+        check('Today: days are picked by default', await pg.locator('.day input:checked').count() >= 2)
         st, raw = await send(pg)
         fps, n = avi_info(raw)
-        check('Today: rotation sends as animation', raw[:4] == b'RIFF', f'{n} frames @ {fps} fps, {len(raw)//1024} KB')
-        await pg.fill('#hold', '6'); await pg.dispatch_event('#hold', 'input')
+        check('Today: animated show is the default', raw[:4] == b'RIFF' and fps == 3.0, f'{n} frames @ {fps} fps, {len(raw)//1024} KB')
+        await pg.fill('#today-secs', '5'); await pg.dispatch_event('#today-secs', 'input')
         st, raw = await send(pg); fps, n2 = avi_info(raw)
-        check('Today: "Each card" slider lengthens hold', n2 > n, f'{n} -> {n2} frames')
-        await pg.click('label:has(input[value=single])')
+        info1 = await pg.inner_text('#today-info')
+        check('Today: "Each screen" slider lengthens the show', n2 > n, f'{n} -> {n2} frames')
+        await pg.check('#today-name-on'); await pg.fill('#today-name', 'Marlo Anderson'); await pg.fill('#today-title', 'Founder, National Day Calendar')
+        await pg.wait_for_timeout(500)
+        st, raw = await send(pg); fps, n3 = avi_info(raw)
+        info2 = await pg.inner_text('#today-info')
+        sc = lambda t: int(t.split(' screens')[0])
+        check('Today: "Hello, I’m…" screen adds to the show and still fits', sc(info2) == sc(info1) + 1 and len(raw) <= 900_000 and 'shortened' in info2, f'{info1} → {info2}; {n3} frames, {len(raw)//1024} KB')
+        await pg.reload(); await pg.wait_for_timeout(800)
+        check('Today: name and settings are remembered', await pg.input_value('#today-name') == 'Marlo Anderson' and await pg.is_checked('#today-name-on'))
+        await pg.click('label:has(input[name=tstyle][value=card])')
         st, raw = await send(pg)
-        check('Today: "All on one" sends a still card', raw[:2] == b'\xff\xd8', f'{len(raw)//1024} KB')
+        check('Today: "Single card" sends a still card', raw[:2] == b'\xff\xd8', f'{len(raw)//1024} KB')
         for t in ['white', 'night', 'red']:
             await pg.click(f'label:has(input[value={t}])')
-        check('Today: themes switch without errors', not errs)
+        check('Today: single-card looks switch without errors', not errs)
+        await pg.click('label:has(input[name=tstyle][value=show])')
         await pg.click('#today-shuffle')
         check('Today: Shuffle works', await pg.locator('.day input:checked').count() >= 1)
         await pg.fill('#today-date', '2027-03-14'); await pg.dispatch_event('#today-date', 'change'); await pg.wait_for_timeout(300)
@@ -66,7 +82,7 @@ async def main():
         await pg.click('#today-reset'); await pg.wait_for_timeout(200)
         import datetime
         check('Today: "Today" button resets date', await pg.input_value('#today-date') == datetime.date.today().isoformat())
-        check('Connection: reuses badge without picker', await pg.evaluate('window.__badge.pickerCalls') == 1, f"picker shown {await pg.evaluate('window.__badge.pickerCalls')}x")
+        check('Connection: reuses badge without picker (until page reload)', await pg.evaluate('window.__badge.pickerCalls') <= 2, f"picker shown {await pg.evaluate('window.__badge.pickerCalls')}x across one reload")
         # ── Show ──
         await pg.click('.tab[data-mode=show]')
         check('Show: starts with Today + Celebrate', await pg.locator('.scr').count() == 2)
@@ -122,15 +138,21 @@ async def main():
         await pg.fill('#brightness', '50'); await pg.dispatch_event('#brightness', 'input')
         await pg.wait_for_function("document.querySelector('#status').textContent.includes('Brightness')", timeout=15000)
         check('Settings: brightness', await pg.evaluate('window.__badge.brightness') == 50)
-        await pg.fill('#api-key', ''); await pg.click('#api-key-save')
-        check('Settings: API key can be removed', await pg.evaluate("localStorage.getItem('ndc-api-key')") is None)
-        await pg.click('.tab[data-mode=today]'); await pg.wait_for_timeout(300)
-        check('Today: explains missing key', 'API key' in (await pg.text_content('#today-list')))
-        await pg.fill('#api-key', 'k2'); await pg.click('#api-key-save'); await pg.wait_for_timeout(300)
-        check('Settings: API key saves and reloads days', await pg.locator('.day').count() > 0)
         log = await pg.text_content('#log')
         check('Activity log records sends', 'Upload took' in log)
         check('No script errors in main run', not errs, '; '.join(errs)[:200])
+        await b.close()
+
+        # ── Feed blocked (site not yet allowed by the API) ──
+        b, pg, errs = await page(p, feed=False)
+        msg = await pg.text_content('#today-list')
+        check('Feed blocked: explains it plainly', 'allowed this site' in msg, msg[:90])
+        await pg.fill('#today-list .addrow input', FIX['names'][0][0]); await pg.click('#today-list .addrow button')
+        await pg.fill('#today-list .addrow input', FIX['names'][1][0]); await pg.click('#today-list .addrow button')
+        check('Feed blocked: days can be typed in', await pg.locator('.day input:checked').count() == 2)
+        await pg.wait_for_timeout(400)
+        st, raw = await send(pg)
+        check('Feed blocked: typed days still send as a show', raw is not None and raw[:4] == b'RIFF', st)
         await b.close()
 
         # ── Failure paths ──

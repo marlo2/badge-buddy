@@ -82,6 +82,9 @@ export async function framesToAvi(
     lastQ = q
     if (last.length <= budget) break
   }
+  if (last!.length > budget * 1.02) {
+    throw new Error(`TOO_BIG: ${Math.round(last!.length / 1024)} KB`)
+  }
   return { avi: last!, quality: lastQ }
 }
 

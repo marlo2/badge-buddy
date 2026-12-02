@@ -1,57 +1,42 @@
-// National Days come live from the NDC API. The key is entered on the
-// device and kept in that browser only, so no data or key lives in this repo.
+// National Days from National Day Calendar's public first-party feed (the one
+// National Day Radio uses). No key; floating days are already resolved.
+// Nothing is stored in this repo: names arrive at runtime.
 
-export const DEFAULT_API = 'https://ndc-api-juz3nslm5a-uc.a.run.app'
-const KEY_STORE = 'ndc-api-key'
-const URL_STORE = 'ndc-api-url'
+export const FEED = 'https://api.nationaldaycalendar.com/api/radio/celebrations-for-date'
 
 export interface NationalDay {
   name: string
   category: string
+  manual?: boolean
 }
-
-function store(k: string, v?: string): string {
-  try {
-    if (v !== undefined) {
-      if (v) localStorage.setItem(k, v)
-      else localStorage.removeItem(k)
-    }
-    return localStorage.getItem(k) ?? ''
-  } catch {
-    return ''
-  }
-}
-export const apiKey = (v?: string) => store(KEY_STORE, v)
-export const apiUrl = (v?: string) => store(URL_STORE, v) || DEFAULT_API
 
 const iso = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 const cache = new Map<string, NationalDay[]>()
 
-/** National Days for a local date, from the NDC API (cached per session). */
+/** Thrown when the browser blocks the request (the site isn't on the API's allowed list yet) or we're offline. */
+export class FeedBlocked extends Error {}
+
 export async function fetchNationalDays(date: Date): Promise<NationalDay[]> {
-  const key = apiKey()
-  if (!key) throw new Error('NO_KEY')
   const day = iso(date)
   if (cache.has(day)) return cache.get(day)!
   let res: Response
   try {
-    res = await fetch(`${apiUrl().replace(/\/$/, '')}/date/${day}`, { headers: { 'X-API-Key': key } })
+    res = await fetch(`${FEED}?date=${day}`, { headers: { Accept: 'application/json' } })
   } catch {
-    throw new Error('Could not reach the NDC API (offline, or this site is not on its allowed list).')
+    throw new FeedBlocked(navigator.onLine === false ? 'You’re offline.' : 'blocked')
   }
-  if (res.status === 401) throw new Error('The NDC API did not accept that key.')
-  if (res.status === 429) throw new Error('NDC API rate limit reached. Try again in a bit.')
-  if (!res.ok) throw new Error(`NDC API error ${res.status}.`)
-  const body = (await res.json()) as { observances: { name: string; type: string; category?: string; date?: string }[] }
+  if (!res.ok) throw new Error(`The National Days feed answered with an error (${res.status}).`)
+  const body = (await res.json()) as { days?: { name: string | null; category?: string; url?: string | null }[] }
   const seen = new Set<string>()
   const out: NationalDay[] = []
-  for (const o of body.observances ?? []) {
-    // Daily observances only (the endpoint also returns weeks and months).
-    if (!/national day|international day/i.test(o.type) || o.date !== day || seen.has(o.name)) continue
-    seen.add(o.name)
-    out.push({ name: o.name, category: o.category ?? '' })
+  for (const d of body.days ?? []) {
+    const name = (d.name ?? '').trim()
+    // The feed also lists the day's "Birthdays & Events" page; that isn't a celebration.
+    if (!name || /birthdays/i.test(d.category ?? '') || /birthdays-events/.test(d.url ?? '') || seen.has(name)) continue
+    seen.add(name)
+    out.push({ name, category: d.category ?? '' })
   }
   cache.set(day, out)
   return out

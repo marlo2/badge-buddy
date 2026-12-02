@@ -276,11 +276,21 @@ export function drawScreen(screens: Screen[], i: number, p: number, info: ShowCt
   return c
 }
 
+// About this many frames still fit the badge's ~900 KB per-file limit at good quality.
+export const MAX_SHOW_FRAMES = 66
+
+/** Seconds per screen actually used: shortened (not below 2 s) so long shows fit the badge. */
+export function fittedSeconds(screenCount: number, wanted: number): number {
+  let s = wanted
+  while (s > 2 && screenCount * Math.round(s * SHOW_FPS) + SHOW_FPS > MAX_SHOW_FRAMES) s -= 0.5
+  return s
+}
+
 /** Every frame of the show, crossfading into each screen (and back to the start). */
 export function buildShow(screens: Screen[], secondsEach: number, info: ShowCtx): HTMLCanvasElement[] {
   const out: HTMLCanvasElement[] = []
   if (!screens.length) return out
-  const n = Math.max(FADE + 2, Math.round(secondsEach * SHOW_FPS))
+  const n = Math.max(FADE + 2, Math.round(fittedSeconds(screens.length, secondsEach) * SHOW_FPS))
   for (let i = 0; i < screens.length; i++) {
     const last = screens[i].kind === 'finale' ? n + SHOW_FPS : n // the finale lingers a second longer
     const prev = screens.length > 1 ? drawScreen(screens, (i + screens.length - 1) % screens.length, 1, info) : null

@@ -22,9 +22,9 @@ import {
   renderScrollFrames,
   type GifFrames,
 } from './media'
-import { fetchNationalDays, pickDays, apiKey, type NationalDay } from './days'
-import { renderToday, renderDayCard, loadFonts, loadArt, THEMES } from './today'
-import { buildShow, SHOW_FPS, type Screen } from './show'
+import { fetchNationalDays, pickDays, FeedBlocked, type NationalDay } from './days'
+import { renderToday, loadFonts, loadArt, THEMES } from './today'
+import { buildShow, fittedSeconds, SHOW_FPS, type Screen } from './show'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
@@ -57,14 +57,44 @@ let showSeconds = 3
 let showFrames: HTMLCanvasElement[] = []
 let showTimer: number | null = null
 
-let todayRotate = true // one card per National Day, cycling
-let todayHold = 4 // seconds each card stays up
-const maxChosen = () => (todayRotate ? 8 : 3)
-const defaultPick = () => pickDays(todayAll, todayRotate ? 8 : 2, todaySeed).map((x) => x.name)
+// Today: an animated show (date, a screen per National Day, optional name
+// screen, Celebrate Every Day) or a single still card. Choices are remembered.
+const pref = (k: string, v?: string): string => {
+  try {
+    if (v !== undefined) localStorage.setItem(`today.${k}`, v)
+    return localStorage.getItem(`today.${k}`) ?? ''
+  } catch {
+    return ''
+  }
+}
+let todayStyle: 'show' | 'card' = pref('style') === 'card' ? 'card' : 'show'
+let todaySecs = Number(pref('secs')) || 3
+let todayNameOn = pref('nameOn') === '1'
+let todayName = pref('name')
+let todayTitle = pref('title')
+const maxChosen = () => (todayStyle === 'show' ? 8 : 3)
+const defaultPick = () => pickDays(todayAll, todayStyle === 'show' ? 4 : 2, todaySeed).map((x) => x.name)
+
+function todayScreens(): Screen[] {
+  const chosen = todayAll.filter((d) => todayChosen.includes(d.name))
+  const list: Screen[] = [{ kind: 'intro' }, ...chosen.map((d) => ({ kind: 'day' as const, name: d.name, category: d.category }))]
+  if (todayNameOn && todayName.trim()) list.push({ kind: 'name', name: todayName.trim(), title: todayTitle.trim() })
+  list.push({ kind: 'finale', url: 'NationalDayCalendar.com' })
+  return list
+}
 
 function todayCards(): HTMLCanvasElement[] {
   const chosen = todayAll.filter((d) => todayChosen.includes(d.name))
-  if (todayRotate) return chosen.length ? chosen.map((d, i) => renderDayCard(todayDate, d, todayTheme, i)) : [renderToday(todayDate, [], todayTheme)]
+  if (todayStyle === 'show') {
+    const screens = todayScreens()
+    const frames = buildShow(screens, todaySecs, { date: todayDate, dayCount: chosen.length })
+    const fit = fittedSeconds(screens.length, todaySecs)
+    $('today-info').textContent =
+      `${screens.length} screens · ${Math.round(frames.length / SHOW_FPS)} second loop` +
+      (fit < todaySecs ? ` · shortened to ${fit} s per screen to fit the badge` : '')
+    return frames
+  }
+  $('today-info').textContent = ''
   return [renderToday(todayDate, chosen, todayTheme)]
 }
 let animTimer: number | null = null
@@ -203,7 +233,7 @@ function render(): void {
     const cards = todayCards()
     todayCard = cards[0]
     if (cards.length === 1) pctx.drawImage(cards[0], 0, 0)
-    else playFrames((i) => pctx.drawImage(cards[i], 0, 0), cards.length, () => todayHold * 1000)
+    else playFrames((i) => pctx.drawImage(cards[i], 0, 0), cards.length, () => 1000 / SHOW_FPS)
     return
   }
   if (mode === 'photo') {
@@ -351,10 +381,8 @@ async function buildPayload(): Promise<{ bytes: Uint8Array; kind: 'image' | 'vid
     if (!todayChosen.length) throw new Error('Pick at least one National Day.')
     const cards = todayCards()
     if (cards.length === 1) return { bytes: canvasToJpeg(cards[0], 0.9), kind: 'image', label: 'today’s card' }
-    // 1 frame per second; repeat each card to hold it on screen.
-    const frames = cards.flatMap((c) => Array(todayHold).fill(c) as HTMLCanvasElement[])
-    const { avi } = await framesToAvi(frames, 1, (m) => setStatus(m, 'work'))
-    return { bytes: avi, kind: 'video', label: `${cards.length} rotating cards` }
+    const { avi } = await framesToAvi(cards, SHOW_FPS, (m) => setStatus(m, 'work'), MAX_GIF_BYTES)
+    return { bytes: avi, kind: 'video', label: `today’s show (${todayChosen.length} National Day${todayChosen.length === 1 ? '' : 's'})` }
   }
   if (mode === 'photo') {
     if (!photo) throw new Error('Choose a photo first.')
@@ -422,7 +450,8 @@ $('send').addEventListener('click', async () => {
   } catch (err) {
     const msg = (err as Error).message || String(err)
     log(`Error: ${msg}`)
-    if (/User cancelled|chooser/i.test(msg)) setStatus('No badge picked. Press the badge’s Bluetooth button and try again.', 'err')
+    if (/TOO_BIG/.test(msg)) setStatus('That’s too long for the badge’s memory. Turn off a screen or two, or shorten each screen, then try again.', 'err')
+    else if (/User cancelled|chooser/i.test(msg)) setStatus('No badge picked. Press the badge’s Bluetooth button and try again.', 'err')
     else if (/cancelled/i.test(msg)) setStatus('Cancelled.', 'idle')
     else if (/BADGE_REFUSED|error status|upload error/i.test(msg)) setStatus('The badge turned the file down. Its memory is probably full: delete a few old pictures in ZRun, then try again.', 'err')
     else if (/initial window ACK/i.test(msg)) setStatus('The badge connected but didn’t start the transfer. Turn the badge off and on, and if it happens again, delete a few old pictures in ZRun (its memory may be full).', 'err')
@@ -483,11 +512,14 @@ async function loadDay(d: Date): Promise<void> {
     todayAll = days
     todayChosen = defaultPick()
     drawDayList()
+    drawAddRow()
   } catch (err) {
     if (token !== loadToken) return
-    const msg = (err as Error).message
-    listMessage(msg === 'NO_KEY' ? 'Add your NDC API key under Badge settings below to load the day’s National Days.' : msg)
+    if (err instanceof FeedBlocked && err.message === 'blocked')
+      listMessage('Today’s National Days can’t load here yet: the National Day Calendar API hasn’t allowed this site. Type the day’s National Days below in the meantime.')
+    else listMessage((err as Error).message)
   }
+  drawAddRow()
   if (mode === 'today') render()
 }
 
@@ -517,7 +549,7 @@ function drawDayList(): void {
       if (cb.checked) {
         if (todayChosen.length >= maxChosen()) {
           cb.checked = false
-          setStatus(todayRotate ? 'Up to 8 cards in a rotation. Uncheck one first.' : 'Up to 3 fit on one card. Uncheck one first.', 'idle')
+          setStatus(todayStyle === 'show' ? 'Up to 8 National Days in a show. Uncheck one first.' : 'Up to 3 fit on one card. Uncheck one first.', 'idle')
           return
         }
         todayChosen.push(d.name)
@@ -549,28 +581,81 @@ document.querySelectorAll<HTMLInputElement>('input[name=theme]').forEach((r) => 
   })
 })
 
-const keyInput = $<HTMLInputElement>('api-key')
-keyInput.value = apiKey()
-$('api-key-save').addEventListener('click', () => {
-  apiKey(keyInput.value.trim())
-  setStatus(keyInput.value.trim() ? 'API key saved on this device.' : 'API key removed.', 'ok')
-  loadDay(todayDate)
-})
+// Typing a National Day by hand (used while the feed is unavailable, or to add one).
+function drawAddRow(): void {
+  const list = $('today-list')
+  const row = document.createElement('div')
+  row.className = 'addrow'
+  const inp = document.createElement('input')
+  inp.type = 'text'
+  inp.className = 'txt'
+  inp.placeholder = 'Type a National Day'
+  inp.maxLength = 60
+  const btn = document.createElement('button')
+  btn.className = 'mini wide'
+  btn.textContent = 'Add'
+  const add = () => {
+    const name = inp.value.trim()
+    if (!name || todayAll.some((d) => d.name === name)) return
+    if (!todayAll.length) list.innerHTML = ''
+    todayAll.push({ name, category: '', manual: true })
+    if (todayChosen.length < maxChosen()) todayChosen.push(name)
+    drawDayList()
+    drawAddRow()
+    render()
+  }
+  btn.addEventListener('click', add)
+  inp.addEventListener('keydown', (e) => e.key === 'Enter' && add())
+  row.append(inp, btn)
+  list.append(row)
+}
 
 document.querySelectorAll<HTMLInputElement>('input[name=tstyle]').forEach((r) => {
+  r.checked = r.value === todayStyle
   r.addEventListener('change', () => {
-    todayRotate = r.value === 'rotate'
-    $('hold-row').hidden = !todayRotate
+    todayStyle = r.value === 'card' ? 'card' : 'show'
+    pref('style', todayStyle)
+    syncTodayControls()
     todayChosen = defaultPick()
     drawDayList()
+    drawAddRow()
     render()
   })
 })
-$<HTMLInputElement>('hold').addEventListener('input', (e) => {
-  todayHold = Number((e.target as HTMLInputElement).value)
-  $('hold-val').textContent = `${todayHold} s`
+function syncTodayControls(): void {
+  $('secs-row').hidden = todayStyle !== 'show'
+  $('name-row').hidden = todayStyle !== 'show'
+  $('name-fields').hidden = todayStyle !== 'show' || !todayNameOn
+  $('look-row').hidden = todayStyle !== 'card'
+}
+const secsInput = $<HTMLInputElement>('today-secs')
+secsInput.value = String(todaySecs)
+$('today-secs-val').textContent = `${todaySecs} s`
+secsInput.addEventListener('input', () => {
+  todaySecs = Number(secsInput.value)
+  pref('secs', String(todaySecs))
+  $('today-secs-val').textContent = `${todaySecs} s`
   if (mode === 'today') render()
 })
+const nameOn = $<HTMLInputElement>('today-name-on')
+nameOn.checked = todayNameOn
+nameOn.addEventListener('change', () => {
+  todayNameOn = nameOn.checked
+  pref('nameOn', todayNameOn ? '1' : '0')
+  syncTodayControls()
+  if (mode === 'today') render()
+})
+let nameTimer: number | null = null
+for (const [id, set] of [['today-name', (v: string) => { todayName = v; pref('name', v) }], ['today-title', (v: string) => { todayTitle = v; pref('title', v) }]] as const) {
+  const el = $<HTMLInputElement>(id)
+  el.value = id === 'today-name' ? todayName : todayTitle
+  el.addEventListener('input', () => {
+    set(el.value)
+    if (nameTimer) clearTimeout(nameTimer)
+    nameTimer = window.setTimeout(() => mode === 'today' && render(), 350)
+  })
+}
+syncTodayControls()
 
 document.querySelectorAll<HTMLInputElement>('input[name=gspeed]').forEach((r) => {
   r.addEventListener('change', () => {
@@ -693,7 +778,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-add]').forEach((b) => {
 $('show-days').addEventListener('click', () => {
   const chosen = todayAll.filter((d) => todayChosen.includes(d.name))
   if (!chosen.length) {
-    setStatus(apiKey() ? 'Pick National Days on the Today tab first.' : 'Connect your NDC API key (Badge settings) to load National Days, or add them by name.', 'idle')
+    setStatus('Pick National Days on the Today tab first, or add them here by name.', 'idle')
     return
   }
   show = show.filter((x) => x.kind !== 'day')
